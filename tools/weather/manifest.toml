@@ -1,0 +1,54 @@
+# weather -- Hessra external tool manifest, derived by `hessra-agent tool new`
+# from SPEC.toml. Change the spec and re-run `tool new --force` rather than
+# editing the derived lines; `description` wording and `version` are yours.
+#
+# Ship it: `hessra-agent tool lint <dir>`, then `hessra-agent tool pack <dir>`
+# and upload the pack on the console's Registry page. It lands on the
+# provisional channel; a reviewer blesses it.
+
+[tool]
+name = "weather"
+description = "Current conditions and a short daily forecast for a latitude and longitude, from Open-Meteo. Supply coordinates; this tool does no geocoding."
+# Informational; bump it with each upload so operators can tell versions apart.
+version = "0.1.0"
+type = "deno"
+entry = "tool.ts"
+object_id = "tool:weather"
+operation = "invoke"
+# Environment variable names this tool needs. A proposal: a roster entry that
+# adopts this manifest passes them; an inline entry passes only what it lists.
+env = []
+
+# What the process may reach. Everything not listed is denied.
+[tool.permissions]
+net = ["api.open-meteo.com"]
+
+[input_schema]
+required = ["latitude", "longitude"]
+type = "object"
+
+[input_schema.properties.days]
+description = "Forecast days, 1 to 7 (default 3)"
+maximum = 7
+minimum = 1
+type = "integer"
+
+[input_schema.properties.latitude]
+description = "Decimal degrees, -90 to 90"
+maximum = 90
+minimum = -90
+type = "number"
+
+[input_schema.properties.longitude]
+description = "Decimal degrees, -180 to 180"
+maximum = 180
+minimum = -180
+type = "number"
+
+# One capability at the tool's own object id: a leaf is one operation.
+# `neutral` exposure, as the spec says.
+[[capability]]
+resource = "tool:weather"
+operation = "invoke"
+conferring = []
+precluding = []

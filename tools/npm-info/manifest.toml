@@ -1,0 +1,45 @@
+# npm_info -- Hessra external tool manifest, derived by `hessra-agent tool new`
+# from SPEC.toml. Change the spec and re-run `tool new --force` rather than
+# editing the derived lines; `description` wording and `version` are yours.
+#
+# Ship it: `hessra-agent tool lint <dir>`, then `hessra-agent tool pack <dir>`
+# and upload the pack on the console's Registry page. It lands on the
+# provisional channel; a reviewer blesses it.
+
+[tool]
+name = "npm_info"
+description = "Metadata for one npm package: latest version, license, links, dist-tags and last modified time."
+# Informational; bump it with each upload so operators can tell versions apart.
+version = "0.1.0"
+type = "deno"
+entry = "tool.ts"
+object_id = "tool:npm-info"
+operation = "invoke"
+introduces_foreign_content = true
+# Environment variable names this tool needs. A proposal: a roster entry that
+# adopts this manifest passes them; an inline entry passes only what it lists.
+env = []
+
+# What the process may reach. Everything not listed is denied.
+[tool.permissions]
+net = ["registry.npmjs.org"]
+
+[input_schema]
+required = ["name"]
+type = "object"
+
+[input_schema.properties.name]
+description = "Package name, scoped names allowed (@scope/name)"
+type = "string"
+
+[input_schema.properties.version]
+description = "A published version to describe instead of latest"
+type = "string"
+
+# One capability at the tool's own object id: a leaf is one operation.
+# `source` exposure, as the spec says.
+[[capability]]
+resource = "tool:npm-info"
+operation = "invoke"
+conferring = ["untrusted_input"]
+precluding = []

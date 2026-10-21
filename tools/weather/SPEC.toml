@@ -1,0 +1,10 @@
+[spec]
+slug = "weather"
+description = "Current conditions and a short daily forecast for a latitude and longitude, from Open-Meteo. Supply coordinates; this tool does no geocoding."
+upstream = "api.open-meteo.com"
+exposure = "neutral"
+
+[input]
+latitude = { type = "number", description = "Decimal degrees, -90 to 90", minimum = -90, maximum = 90 }
+longitude = { type = "number", description = "Decimal degrees, -180 to 180", minimum = -180, maximum = 180 }
+days = { type = "integer", description = "Forecast days, 1 to 7 (default 3)", optional = true, minimum = 1, maximum = 7 }

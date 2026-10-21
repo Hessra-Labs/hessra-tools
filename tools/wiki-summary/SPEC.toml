@@ -1,0 +1,8 @@
+[spec]
+slug = "wiki-summary"
+description = "The summary of one English Wikipedia article by title: description, extract and URL."
+upstream = "en.wikipedia.org"
+exposure = "source"
+
+[input]
+title = { type = "string", description = "Article title, as written on Wikipedia (spaces allowed)" }

@@ -1,0 +1,26 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      HESSRA_BASE_URL: https://control.hessra.net
+      # HESSRA_AGENT_VERSION: 0.2.2   # pin; unset tracks <base>/releases/VERSION
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: extractions/setup-just@v2
+      # The current agent release, not enrolled: its lint is the contract.
+      - name: Install hessra-agent
+        run: |
+          curl -fsSL "$HESSRA_BASE_URL/install.sh" | sh
+          echo "$HOME/.hessra/bin" >> "$GITHUB_PATH"
+      - run: hessra-agent tool --help
+      - run: just check

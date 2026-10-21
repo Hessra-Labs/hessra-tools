@@ -1,0 +1,41 @@
+# wiki_summary -- Hessra external tool manifest, derived by `hessra-agent tool new`
+# from SPEC.toml. Change the spec and re-run `tool new --force` rather than
+# editing the derived lines; `description` wording and `version` are yours.
+#
+# Ship it: `hessra-agent tool lint <dir>`, then `hessra-agent tool pack <dir>`
+# and upload the pack on the console's Registry page. It lands on the
+# provisional channel; a reviewer blesses it.
+
+[tool]
+name = "wiki_summary"
+description = "The summary of one English Wikipedia article by title: description, extract and URL."
+# Informational; bump it with each upload so operators can tell versions apart.
+version = "0.1.0"
+type = "deno"
+entry = "tool.ts"
+object_id = "tool:wiki-summary"
+operation = "invoke"
+introduces_foreign_content = true
+# Environment variable names this tool needs. A proposal: a roster entry that
+# adopts this manifest passes them; an inline entry passes only what it lists.
+env = []
+
+# What the process may reach. Everything not listed is denied.
+[tool.permissions]
+net = ["en.wikipedia.org"]
+
+[input_schema]
+required = ["title"]
+type = "object"
+
+[input_schema.properties.title]
+description = "Article title, as written on Wikipedia (spaces allowed)"
+type = "string"
+
+# One capability at the tool's own object id: a leaf is one operation.
+# `source` exposure, as the spec says.
+[[capability]]
+resource = "tool:wiki-summary"
+operation = "invoke"
+conferring = ["untrusted_input"]
+precluding = []

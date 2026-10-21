@@ -1,0 +1,9 @@
+[spec]
+slug = "npm-info"
+description = "Metadata for one npm package: latest version, license, links, dist-tags and last modified time."
+upstream = "registry.npmjs.org"
+exposure = "source"
+
+[input]
+name = { type = "string", description = "Package name, scoped names allowed (@scope/name)" }
+version = { type = "string", description = "A published version to describe instead of latest", optional = true }

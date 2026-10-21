@@ -1,0 +1,8 @@
+[spec]
+slug = "hn-top"
+description = "The current top stories on Hacker News: id, title, url, score, author, comment count and time."
+upstream = "hacker-news.firebaseio.com"
+exposure = "source"
+
+[input]
+count = { type = "integer", description = "How many stories, 1 to 30 (default 10)", optional = true, minimum = 1, maximum = 30 }

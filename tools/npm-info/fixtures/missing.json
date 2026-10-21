@@ -1,0 +1,15 @@
+[
+  {
+    "request": {
+      "method": "GET",
+      "url": "https://registry.npmjs.org/@hessra%2Fdoes-not-exist-zz"
+    },
+    "response": {
+      "status": 404,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"error\":\"Not found\"}"
+    }
+  }
+]

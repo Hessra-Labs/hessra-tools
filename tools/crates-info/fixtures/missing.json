@@ -1,0 +1,15 @@
+[
+  {
+    "request": {
+      "method": "GET",
+      "url": "https://crates.io/api/v1/crates/hessra-does-not-exist-zz"
+    },
+    "response": {
+      "status": 404,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": "{\"errors\":[{\"detail\":\"crate `hessra-does-not-exist-zz` does not exist\"}]}"
+    }
+  }
+]
