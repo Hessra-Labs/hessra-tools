@@ -2,8 +2,7 @@
 # Needs: hessra-agent (https://control.hessra.net/install.sh), deno 2, just.
 
 hessra_agent := env_var_or_default("HESSRA_AGENT", "hessra-agent")
-authority := "https://control.hessra.net"
-compose := "sudo docker compose -f /opt/hessra/compose.yaml --env-file /opt/hessra/.env"
+authority := env_var_or_default("HESSRA_AUTHORITY", "https://control.hessra.net")
 
 default:
     @just --list
@@ -65,36 +64,36 @@ pack slug:
     mkdir -p dist
     {{hessra_agent}} tool pack tools/{{slug}} --out dist/
 
-# Publish the pack to hessra/hessra provisional on the authority host (ssh host), with the manifest review.
-publish slug host="": (pack slug)
-    #!/usr/bin/env bash
-    set -euo pipefail
-    pack=dist/{{slug}}.package.tar.gz
-    if [ -z "{{host}}" ]; then
-        echo "Publish the pack, never the directory. Either:"
-        echo "  1. console: {{authority}} -> Registries -> hessra -> Publish tool -> upload $pack (lands provisional)"
-        echo "  2. just publish {{slug}} <ssh-host>   (extracts the pack on the host and runs admin publish in the container)"
-        exit 0
-    fi
-    ssh "{{host}}" "rm -rf /tmp/hessra-tools/{{slug}} && mkdir -p /tmp/hessra-tools/{{slug}}"
-    scp -q "$pack" "{{host}}:/tmp/hessra-tools/"
-    # The admin CLI runs inside the container, which does not see the host's /tmp.
-    # compose cp writes as root; the service runs as uid 1000, so hand the files over.
-    ssh "{{host}}" "tar -xzf /tmp/hessra-tools/{{slug}}.package.tar.gz -C /tmp/hessra-tools/{{slug}} && \
-        {{compose}} cp /tmp/hessra-tools/{{slug}} authority:/tmp/hessra-tools/{{slug}} && \
-        {{compose}} exec -T --user root authority chown -R 1000:1000 /tmp/hessra-tools"
-    ssh -t "{{host}}" "{{compose}} exec authority hessra-authority admin publish /tmp/hessra-tools/{{slug}} --org hessra --registry hessra --channel provisional"
-    ssh "{{host}}" "{{compose}} exec -T --user root authority rm -rf /tmp/hessra-tools/{{slug}}; rm -rf /tmp/hessra-tools/{{slug}}*"
-    echo "provisional: {{authority}}/r/hessra/hessra/provisional/{{slug}}.package.tar.gz"
+# Sign in as an operator of the hessra org (an email code). The session lives under $HOME/.hessra for seven days; run once, then publish and bless.
+login:
+    {{hessra_agent}} operator login {{authority}}
 
-# Promote provisional to blessed on the authority host, with the side-by-side review.
-bless slug host:
-    ssh -t "{{host}}" "{{compose}} exec authority hessra-authority admin bless {{slug}} --org hessra --registry hessra"
+# Publish the pack to hessra/hessra provisional; the manifest head is printed before the upload. Needs `just login`.
+publish slug: (pack slug)
+    {{hessra_agent}} tool publish dist/{{slug}}.package.tar.gz --registry hessra
+    @echo "provisional: {{authority}}/r/hessra/hessra/provisional/{{slug}}.package.tar.gz"
+
+# Promote provisional to blessed, with the side-by-side review. A reviewer's session, not the author's.
+bless slug:
+    {{hessra_agent}} tool bless {{slug}} --registry hessra
     @echo "blessed: {{authority}}/r/hessra/hessra/blessed/{{slug}}.package.tar.gz"
 
-# Fetch what the registry serves and compare its digest with the local pack.
+# Fetch what the registry serves and check it: the tarball against the cap file's package_sha256, and the manifest.toml inside it against tools/<slug>/manifest.toml.
 verify-published slug channel="provisional":
     #!/usr/bin/env bash
     set -euo pipefail
-    curl -fsS "{{authority}}/r/hessra/hessra/{{channel}}/{{slug}}.package.tar.gz" -o "dist/{{slug}}.{{channel}}.tar.gz"
-    shasum -a 256 "dist/{{slug}}.package.tar.gz" "dist/{{slug}}.{{channel}}.tar.gz"
+    url="{{authority}}/r/hessra/hessra/{{channel}}/{{slug}}.package"
+    tgz="dist/{{slug}}.{{channel}}.tar.gz"
+    cap="dist/{{slug}}.{{channel}}.cap.toml"
+    mkdir -p dist
+    curl -fsS "$url.tar.gz" -o "$tgz"
+    curl -fsS "$url.cap.toml" -o "$cap"
+    served="sha256:$(shasum -a 256 "$tgz" | cut -d' ' -f1)"
+    grep -q "^package_sha256 = \"$served\"\$" "$cap" || { echo "FAIL: $cap does not designate the served tarball's digest $served"; exit 1; }
+    echo "package   $served  (designated by $cap)"
+    local_manifest="sha256:$(shasum -a 256 "tools/{{slug}}/manifest.toml" | cut -d' ' -f1)"
+    served_manifest="sha256:$(tar -xzOf "$tgz" manifest.toml | shasum -a 256 | cut -d' ' -f1)"
+    [ "$local_manifest" = "$served_manifest" ] || { echo "FAIL: manifest.toml inside the served tarball ($served_manifest) is not tools/{{slug}}/manifest.toml ($local_manifest)"; exit 1; }
+    tar -xzOf "$tgz" manifest.cap.toml | grep -q "^manifest_sha256 = \"$local_manifest\"\$" || { echo "FAIL: the manifest cap inside the tarball does not designate the local manifest"; exit 1; }
+    echo "manifest  $local_manifest  (tools/{{slug}}/manifest.toml; the manifest cap inside the tarball designates it)"
+    echo "note: the served tarball carries manifest.cap.toml, so its digest never equals dist/{{slug}}.package.tar.gz"

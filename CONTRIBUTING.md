@@ -22,6 +22,15 @@ just check
 
 runs `hessra-agent tool lint` on every package, the format check, every fixture replay offline, and the vocabulary check.
 
+## Publishing
+
+- `just login` once per machine: an email code to an operator address of the `hessra` org; the session lasts seven days and lives under `$HOME/.hessra`.
+- The author runs `just publish <slug>`. It packs, prints the manifest head, and uploads to the provisional channel.
+- A reviewer, in their own session, runs `just bless <slug>` and reads the incoming manifest beside the current blessed one before answering; the signature says a person read it.
+- `just verify-published <slug> blessed` checks what the registry serves against its cap file and the local `manifest.toml`.
+
+Nobody uses the authority host or the `admin` CLI for this.
+
 ## Vocabulary
 
 - Never OAuth's verb for handing out access (the word `just vocabulary` greps for); say capability, issue, adopt, authorize.

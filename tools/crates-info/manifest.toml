@@ -2,9 +2,11 @@
 # from SPEC.toml. Change the spec and re-run `tool new --force` rather than
 # editing the derived lines; `description` wording and `version` are yours.
 #
-# Ship it: `hessra-agent tool lint <dir>`, then `hessra-agent tool pack <dir>`
-# and upload the pack on the console's Registry page. It lands on the
-# provisional channel; a reviewer blesses it.
+# Ship it: `hessra-agent tool lint <dir>`, `hessra-agent tool pack <dir>`, then
+# `hessra-agent tool publish <pack> --registry <name>` from an operator session
+# (`hessra-agent operator login <authority>`), or upload the pack on the
+# console's Registries page. It lands on the provisional channel for a
+# reviewer to bless.
 
 [tool]
 name = "crates_info"

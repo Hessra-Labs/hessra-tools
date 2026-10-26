@@ -8,7 +8,7 @@ The tools published on the public `hessra/hessra` registry: their specs, handler
 - Each tool's exposure (`source`, `sink` or `neutral`) is declared in a ten-line spec and derived into the manifest, never hand-edited
 - Handlers are written to the author contract: web-standard APIs and `@hessra/tool` only, no engine-specific calls
 - Every handler has a test that replays a recorded upstream response offline; recording is one command
-- Packs are published to the provisional channel and blessed by a reviewer; nothing goes straight to blessed
+- Packs are published from the author's machine with `hessra-agent` to the provisional channel and blessed by a reviewer; nothing goes straight to blessed
 
 ## Installation
 
@@ -41,11 +41,16 @@ $EDITOR tools/<slug>/handler.ts
 just record <slug>      # calls the upstream once, writes fixtures/*.json
 just check              # lint, format check, offline replay, vocabulary
 just pack <slug>        # dist/<slug>.package.tar.gz
-just publish <slug> <ssh-host>   # provisional, with the manifest review
-just bless <slug> <ssh-host>     # a reviewer promotes it to blessed
+just login              # once: sign in as an operator of the hessra org (an email code)
+just publish <slug>     # provisional; the manifest head is printed before the upload
+just bless <slug>       # a reviewer promotes it to blessed, with the side-by-side review
 ```
 
-The spec is the source of truth; `handler.ts` is the only hand-written file in a package. Publish the pack, never the directory: the pack holds exactly `manifest.toml`, `tool.ts` and `handler.ts`, so the digest the registry serves is the digest of what was reviewed.
+The spec is the source of truth; `handler.ts` is the only hand-written file in a package. Publish the pack, never the directory: the pack holds exactly `manifest.toml`, `tool.ts` and `handler.ts`, so what the reviewer reads is what was packed. The registry serves the pack with the authority's `manifest.cap.toml` added inside, so the served tarball's digest is not the pack's digest, and bless changes it again. What stays equal across the pack and both channels is `manifest.toml`, byte for byte, and its `manifest_sha256`; that is what `just verify-published` checks.
+
+## When a tool is signed
+
+Twice, both times by the authority, both times because a person acted. At publish, the registry's provisional key signs the manifest (the cap file inside the package) and the package tarball; that records that the org staged these bytes. At bless, the registry's publisher key signs both again; that records a reviewer's decision, and it is the key subscribers trust. Nothing is signed at pull. A fetch serves stored bytes and a stored cap, and the agent verifies them against the publisher keys its policy names, not against anything the server says. Signing on fetch would make every download a signing event and an audit row, put a human attestation on a machine schedule, make a cap's expiry meaningless, and rule out `file://` and static registries, which have no signer. The cost is two follow-ups: a rotated key and an expired cap both call for re-signing by the same primitive, not for signing on demand.
 
 ## The author contract
 
@@ -77,10 +82,13 @@ just test [slug]          # replay fixtures offline
 just lint [slug]          # hessra-agent tool lint
 just check                # what CI runs
 just pack <slug>          # build the pack into dist/
-just verify-published <slug> [channel]   # compare the served pack with dist/
+just login                # sign in as an operator (an email code); once per machine
+just publish <slug>       # pack and publish to provisional
+just bless <slug>         # promote to blessed after the review
+just verify-published <slug> [channel]   # check the served pack against its cap file and the local manifest
 ```
 
-`HESSRA_AGENT` overrides which `hessra-agent` binary the recipes run. CI installs the current release from `https://control.hessra.net/install.sh` without enrolling it and runs `just check`.
+`HESSRA_AGENT` overrides which `hessra-agent` binary the recipes run; `HESSRA_AUTHORITY` overrides the authority the publish recipes talk to. CI installs the current release from `https://control.hessra.net/install.sh` without enrolling it and runs `just check`.
 
 ## License
 
