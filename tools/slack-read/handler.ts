@@ -10,7 +10,7 @@
 // same member at the anchor, before this runs. What remains here is Slack's
 // own view of membership: the bot must have been invited to the channel.
 
-import { fetchJson, type ToolContext } from "jsr:@hessra/tool@^0.2.0";
+import { fetchJson, type ToolContext } from "jsr:@hessra/tool@^0.3.0";
 
 export interface Args {
   /** Channel id, like C0123ABCDE (not the #name); the agent's roster pins which ids are allowed */

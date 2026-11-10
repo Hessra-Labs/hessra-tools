@@ -10,7 +10,7 @@
 // followed one after another (the recording fetch rewrites the fixture after
 // each exchange, so the order is the order the fixture replays).
 
-import { fetchJson, type ToolContext } from "jsr:@hessra/tool@^0.2.0";
+import { fetchJson, type ToolContext } from "jsr:@hessra/tool@^0.3.0";
 
 export interface Args {
   /** Only channels the bot has been invited to (default true) */

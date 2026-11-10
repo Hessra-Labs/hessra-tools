@@ -10,7 +10,7 @@
 // post; both were checked before this runs. Here: Slack's own membership rule
 // and the message itself.
 
-import { fetchJson, type ToolContext } from "jsr:@hessra/tool@^0.2.0";
+import { fetchJson, type ToolContext } from "jsr:@hessra/tool@^0.3.0";
 
 export interface Args {
   /** Channel id, like C0123ABCDE (not the #name); the agent's roster pins which ids are allowed */

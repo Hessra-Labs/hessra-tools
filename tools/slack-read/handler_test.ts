@@ -12,7 +12,7 @@
 // the record command against a real workspace to replace them.
 
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1.0.0";
-import type { ToolContext } from "jsr:@hessra/tool@^0.2.0";
+import type { ToolContext } from "jsr:@hessra/tool@^0.3.0";
 import { handler } from "./handler.ts";
 
 const fixtures = new URL("./fixtures/", import.meta.url);
