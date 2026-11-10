@@ -1,0 +1,14 @@
+[spec]
+slug = "slack-channels"
+description = "The channels in the Slack workspace the agent's bot can see, with ids, names, topics and whether the bot is a member. Use it to find the channel id slack_read and slack_post take."
+upstream = "slack.com"
+secrets = ["SLACK_BOT_TOKEN"]
+exposure = "source"
+auth = "bearer"
+operation = "list"
+
+[hints]
+SLACK_BOT_TOKEN = "Create the Hessra Slack app from docs/slack-setup.md in Hessra-Labs/hessra-tools, install it to your workspace, invite the bot to the channels, then copy its Bot User OAuth Token (xoxb-...)."
+
+[input]
+member_only = { type = "boolean", description = "Only channels the bot has been invited to (default true)", optional = true }

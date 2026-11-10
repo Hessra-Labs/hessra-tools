@@ -1,0 +1,64 @@
+# slack_post -- Hessra external tool manifest, derived by `hessra-agent tool new`
+# from SPEC.toml. Change the spec and re-run `tool new --force` rather than
+# editing the derived lines; `description` wording and `version` are yours.
+#
+# Ship it: `hessra-agent tool lint <dir>`, `hessra-agent tool pack <dir>`, then
+# `hessra-agent tool publish <pack> --registry <name>` from an operator session
+# (`hessra-agent operator login <authority>`), or upload the pack on the
+# console's Registries page. It lands on the provisional channel for a
+# reviewer to bless.
+
+[tool]
+name = "slack_post"
+description = "Post one message to a Slack channel the agent's bot is a member of, by channel id (C...), optionally as a reply in a thread."
+# Informational; bump it with each upload so operators can tell versions apart.
+version = "0.1.0"
+type = "deno"
+entry = "tool.ts"
+object_id = "tool:slack-post"
+operation = "post"
+# Environment variable names this tool needs. A proposal: a roster entry that
+# adopts this manifest passes them; an inline entry passes only what it lists.
+env = ["SLACK_BOT_TOKEN"]
+
+# Shown by the agent when a name above is unset: how the operator obtains it.
+[tool.env_hints]
+SLACK_BOT_TOKEN = "Create the Hessra Slack app from docs/slack-setup.md in Hessra-Labs/hessra-tools, install it to your workspace, invite the bot to the channels, then copy its Bot User OAuth Token (xoxb-...)."
+
+# This tool fronts a class of resources, not itself: every call is about one
+# member of the class, designated by the argument named here. A roster entry
+# pins rows to members, one per member with its own labels
+# (`designations = { channel = "..." }`); a call designating a member no row
+# pins finds no capability.
+[tool.resource]
+class = "slack:channel"
+member = { label = "channel", argument = "channel" }
+
+# What the process may reach. Everything not listed is denied.
+[tool.permissions]
+net = ["slack.com"]
+
+[input_schema]
+required = ["channel", "text"]
+type = "object"
+
+[input_schema.properties.channel]
+description = "Channel id, like C0123ABCDE (not the #name); the agent's roster pins which ids are allowed"
+type = "string"
+
+[input_schema.properties.text]
+description = "The message, in Slack mrkdwn; up to 4000 characters"
+type = "string"
+
+[input_schema.properties.thread_ts]
+description = "The ts of a message in the channel to reply under, for a thread reply"
+type = "string"
+
+# One capability at the class this tool fronts; a roster narrows it to
+# members by pinning `channel`.
+# `sink` exposure, as the spec says.
+[[capability]]
+resource = "slack:channel"
+operation = "post"
+conferring = []
+precluding = ["untrusted_input", "provisional"]

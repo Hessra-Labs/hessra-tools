@@ -1,0 +1,10 @@
+[
+  {
+    "request": { "method": "POST", "url": "https://slack.com/api/chat.postMessage" },
+    "response": {
+      "status": 200,
+      "headers": { "content-type": "application/json; charset=utf-8" },
+      "body": "{\"ok\":true,\"channel\":\"C0123ABCDE\",\"ts\":\"1762194400.000100\",\"message\":{\"type\":\"message\",\"subtype\":\"bot_message\",\"text\":\"Standup notes are in the doc.\",\"ts\":\"1762194400.000100\",\"bot_id\":\"B0HESSRA01\"}}"
+    }
+  }
+]

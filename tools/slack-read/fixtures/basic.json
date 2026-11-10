@@ -1,0 +1,10 @@
+[
+  {
+    "request": { "method": "GET", "url": "https://slack.com/api/conversations.history" },
+    "response": {
+      "status": 200,
+      "headers": { "content-type": "application/json; charset=utf-8" },
+      "body": "{\"ok\":true,\"messages\":[{\"type\":\"message\",\"user\":\"U02ABCDEF\",\"text\":\"Deploy of 2.4.1 is done, no alerts so far.\",\"ts\":\"1762192000.000300\"},{\"type\":\"message\",\"user\":\"U03GHIJKL\",\"text\":\"Can someone look at the flaky integration test on main?\",\"ts\":\"1762188400.000200\",\"thread_ts\":\"1762188400.000200\",\"reply_count\":2},{\"type\":\"message\",\"subtype\":\"bot_message\",\"bot_id\":\"B0BOTBOT1\",\"text\":\"CI: main is green (build 4812)\",\"ts\":\"1762184800.000100\"}],\"has_more\":true,\"pin_count\":0,\"response_metadata\":{\"next_cursor\":\"bmV4dF90czoxNzYyMTg0ODAw\"}}"
+    }
+  }
+]

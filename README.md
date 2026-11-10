@@ -30,8 +30,13 @@ The agent runs each tool in its own process with access to exactly the one host 
 | `wiki-summary` | `wiki_summary` | source | en.wikipedia.org | The summary of one English Wikipedia article ([docs](docs/wiki-summary.md)) |
 | `npm-info` | `npm_info` | source | registry.npmjs.org | Metadata for one npm package ([docs](docs/npm-info.md)) |
 | `crates-info` | `crates_info` | source | crates.io | Metadata for one crate on crates.io ([docs](docs/crates-info.md)) |
+| `slack-channels` | `slack_channels` | source | slack.com | The channels the bot can see, with ids ([docs](docs/slack-channels.md)) |
+| `slack-read` | `slack_read` | source | slack.com | Recent messages from one channel, by id; fronts `slack:channel` ([docs](docs/slack-read.md)) |
+| `slack-post` | `slack_post` | sink | slack.com | Post a message to one channel, by id; fronts `slack:channel` ([docs](docs/slack-post.md)) |
 
 A `source` returns text authored outside the deployment, so it confers the `untrusted_input` label on the session; a sink that is precluded by that label (writing a file, posting a message) is then refused for the rest of the session. `weather` returns machine data and is `neutral` on purpose, so the contrast is easy to demonstrate: "weather, then write it to a file" runs end to end; "top stories, then write them to a file" stops at the write.
+
+`slack_read` and `slack_post` are the first tools that are not their own resource. Each fronts the class `slack:channel` (`[tool.resource]` in the manifest) and every call names one channel by id. The manifest is published once, knowing no channel; an org pins the tool to its channels when it adds it to an agent, one roster row per channel id with its own labels, and the kernel denies a call naming any other id. The console's package page does this with **Pin to channels and add**; [docs/slack-setup.md](docs/slack-setup.md) walks through the whole ceremony, Slack app included.
 
 ## How a tool is made
 
@@ -56,17 +61,18 @@ Twice, both times by the authority, both times because a person acted. At publis
 
 - Web-standard APIs and `jsr:@hessra/tool` only; no `Deno.*`, no `npm:` imports
 - One host in `[tool.permissions] net`, nothing in `read`, `write` or `run`
-- One `[[capability]]` at the tool's object id; a read and a write of the same upstream are two tools
+- One `[[capability]]`, at the tool's object id for a leaf or at the class it fronts for a `[resource]` tool; a read and a write of the same upstream are two tools either way
 - Exposure is `source`, `sink` or `neutral`, chosen in the spec; the factory emits the row
+- A `[resource]` tool names its class and the one argument that designates a member; the roster pins members, the tool never enumerates them
 - `args` are untrusted: validate what you use before the first request
 
 `hessra-agent tool lint` enforces the first four.
 
 ## Credentials, by track
 
-- Track 1 (this batch): none.
+- Track 1: none.
 - Track 2, GitHub: `gh auth token | hessra-agent secret set GITHUB_TOKEN`
-- Track 3, Slack: create your own Slack app from the manifest in this repo, install it to your workspace, then `hessra-agent secret set SLACK_BOT_TOKEN`
+- Track 3, Slack: create your own Slack app from [docs/slack-app-manifest.json](docs/slack-app-manifest.json), install it to your workspace, invite the bot to channels, then `hessra-agent secret set SLACK_BOT_TOKEN`; [docs/slack-setup.md](docs/slack-setup.md)
 - Track 4, Linear: paste an API key with `hessra-agent secret set LINEAR_API_KEY`
 
 A tool's manifest lists the environment names it needs; the roster entry that adopts the manifest passes them, and nothing else, into the tool's process.

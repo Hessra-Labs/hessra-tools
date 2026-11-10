@@ -1,0 +1,10 @@
+[
+  {
+    "request": { "method": "GET", "url": "https://slack.com/api/conversations.list" },
+    "response": {
+      "status": 200,
+      "headers": { "content-type": "application/json; charset=utf-8" },
+      "body": "{\"ok\":true,\"channels\":[{\"id\":\"C0123ABCDE\",\"name\":\"engineering\",\"is_channel\":true,\"is_private\":false,\"is_archived\":false,\"is_member\":true,\"num_members\":14,\"topic\":{\"value\":\"Builds, deploys, incidents\",\"creator\":\"U02ABCDEF\",\"last_set\":1700000000},\"purpose\":{\"value\":\"Engineering team chat\",\"creator\":\"U02ABCDEF\",\"last_set\":1700000000}},{\"id\":\"C0456FGHIJ\",\"name\":\"support\",\"is_channel\":true,\"is_private\":false,\"is_archived\":false,\"is_member\":true,\"num_members\":9,\"topic\":{\"value\":\"\",\"creator\":\"\",\"last_set\":0},\"purpose\":{\"value\":\"Customer questions\",\"creator\":\"U03GHIJKL\",\"last_set\":1700000000}},{\"id\":\"C0789KLMNO\",\"name\":\"random\",\"is_channel\":true,\"is_private\":false,\"is_archived\":false,\"is_member\":false,\"num_members\":31,\"topic\":{\"value\":\"\",\"creator\":\"\",\"last_set\":0},\"purpose\":{\"value\":\"\",\"creator\":\"\",\"last_set\":0}}],\"response_metadata\":{\"next_cursor\":\"\"}}"
+    }
+  }
+]
