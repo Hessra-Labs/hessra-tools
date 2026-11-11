@@ -29,7 +29,6 @@ interface Channel {
   name: string;
   is_private?: boolean;
   is_archived?: boolean;
-  num_members?: number;
   topic?: { value?: string };
   purpose?: { value?: string };
 }
@@ -75,7 +74,6 @@ export async function handler(_args: Args, ctx: ToolContext): Promise<string> {
       id: c.id,
       name: c.name,
       private: c.is_private ?? false,
-      members: c.num_members ?? null,
       topic: c.topic?.value ?? "",
       purpose: c.purpose?.value ?? "",
     }))

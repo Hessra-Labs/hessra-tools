@@ -9,7 +9,7 @@
       "headers": {
         "content-type": "application/json; charset=utf-8"
       },
-      "body": "{\"ok\":true,\"channels\":[{\"id\":\"C0123ABCDE\",\"name\":\"engineering\",\"is_channel\":true,\"is_group\":false,\"is_private\":false,\"is_archived\":false,\"is_member\":true,\"num_members\":14,\"topic\":{\"value\":\"Builds, deploys, incidents\",\"creator\":\"U02ABCDEF\",\"last_set\":1700000000},\"purpose\":{\"value\":\"Engineering team chat\",\"creator\":\"U02ABCDEF\",\"last_set\":1700000000}},{\"id\":\"C0456FGHIJ\",\"name\":\"support\",\"is_channel\":true,\"is_group\":false,\"is_private\":false,\"is_archived\":false,\"is_member\":true,\"num_members\":9,\"topic\":{\"value\":\"\",\"creator\":\"\",\"last_set\":0},\"purpose\":{\"value\":\"Customer questions\",\"creator\":\"U02ABCDEF\",\"last_set\":1700000000}}],\"response_metadata\":{\"next_cursor\":\"\"}}"
+      "body": "{\"ok\":true,\"channels\":[{\"id\":\"C000000001\",\"created\":1794435255,\"creator\":\"U000000002\",\"is_org_shared\":false,\"is_im\":false,\"context_team_id\":\"T000000003\",\"updated\":1794435255342,\"name\":\"hessra-agents\",\"name_normalized\":\"hessra-agents\",\"is_channel\":true,\"is_group\":false,\"is_mpim\":false,\"is_private\":false,\"is_archived\":false,\"is_general\":false,\"is_shared\":false,\"is_ext_shared\":false,\"unlinked\":0,\"is_pending_ext_shared\":false,\"pending_shared\":[],\"parent_conversation\":null,\"purpose\":{\"value\":\"\",\"creator\":\"\",\"last_set\":0},\"topic\":{\"value\":\"\",\"creator\":\"\",\"last_set\":0},\"shared_team_ids\":[\"T000000003\"],\"pending_connected_team_ids\":[],\"properties\":{},\"previous_names\":[]}],\"response_metadata\":{\"next_cursor\":\"\"}}"
     }
   }
 ]

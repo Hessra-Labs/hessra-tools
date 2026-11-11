@@ -9,7 +9,7 @@ None.
 ## Output
 
 ```json
-{ "count": 2, "channels": [ { "id": "C0123ABCDE", "name": "engineering", "private": false, "members": 14, "topic": "...", "purpose": "..." } ] }
+{ "count": 2, "channels": [ { "id": "C0123ABCDE", "name": "engineering", "private": false, "topic": "...", "purpose": "..." } ] }
 ```
 
 Sorted by name; archived channels are left out.

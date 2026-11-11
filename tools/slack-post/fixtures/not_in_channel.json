@@ -1,9 +1,14 @@
 [
   {
-    "request": { "method": "POST", "url": "https://slack.com/api/chat.postMessage" },
+    "request": {
+      "method": "POST",
+      "url": "https://slack.com/api/chat.postMessage"
+    },
     "response": {
       "status": 200,
-      "headers": { "content-type": "application/json; charset=utf-8" },
+      "headers": {
+        "content-type": "application/json; charset=utf-8"
+      },
       "body": "{\"ok\":false,\"error\":\"not_in_channel\"}"
     }
   }

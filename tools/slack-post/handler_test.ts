@@ -8,10 +8,6 @@
 //
 // Verification is the SDK's job and is tested there; this exercises the
 // handler only. Not shipped: *_test.ts and fixtures/ stay out of the pack.
-//
-// fixtures/*.json are hand-written in the shape Slack documents (no xoxb
-// token was at hand when the tool was built); delete this paragraph once
-// `just record` has replaced them.
 
 import {
   assertEquals,
@@ -62,7 +58,7 @@ function stripQuery(url: string): string {
 
 /**
  * Rewrites Slack ids so the fixture names nobody: the two known channels to
- * their placeholders, every other channel, user or team id to a numbered one,
+ * their placeholders, every other channel, user, team, bot or app id to a numbered one,
  * stable within a recording. Ids are an upper-case letter and 8 to 10
  * upper-case alphanumerics with at least one digit; a word in message text
  * that looks like one is rewritten too, harmlessly. Read the fixture before
@@ -74,7 +70,7 @@ function scrubber(): (body: string) => string {
     [ids.other, OTHER],
   ]);
   return (body) =>
-    body.replace(/\b[CGUT][A-Z0-9]{8,10}\b/g, (id) => {
+    body.replace(/\b[ABCGUT][A-Z0-9]{8,10}\b/g, (id) => {
       if (!/\d/.test(id)) return id;
       let out = seen.get(id);
       if (!out) {

@@ -9,10 +9,6 @@
 //
 // The assertions are on shape, not on particular messages, so a recording
 // from any workspace with a few messages in the channel passes them.
-//
-// fixtures/*.json are hand-written in the shape Slack documents (no xoxb
-// token was at hand when the tool was built); delete this paragraph once
-// `just record` has replaced them.
 
 import {
   assert,
@@ -64,7 +60,7 @@ function stripQuery(url: string): string {
 
 /**
  * Rewrites Slack ids so the fixture names nobody: the two known channels to
- * their placeholders, every other channel, user or team id to a numbered one,
+ * their placeholders, every other channel, user, team, bot or app id to a numbered one,
  * stable within a recording. Ids are an upper-case letter and 8 to 10
  * upper-case alphanumerics with at least one digit; a word in message text
  * that looks like one is rewritten too, harmlessly. Read the fixture before
@@ -76,7 +72,7 @@ function scrubber(): (body: string) => string {
     [ids.other, OTHER],
   ]);
   return (body) =>
-    body.replace(/\b[CGUT][A-Z0-9]{8,10}\b/g, (id) => {
+    body.replace(/\b[ABCGUT][A-Z0-9]{8,10}\b/g, (id) => {
       if (!/\d/.test(id)) return id;
       let out = seen.get(id);
       if (!out) {
