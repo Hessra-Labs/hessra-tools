@@ -1,22 +1,41 @@
 // slack_channels -- handler test. Replays fixtures/<case>.json offline; with
 // RECORD=1 it calls the real upstream once and writes the fixture.
 //
-//   record:  RECORD=1 SLACK_BOT_TOKEN=... deno test --allow-env --allow-read=. --allow-write=fixtures --allow-net=slack.com handler_test.ts
-//   replay:  deno test --allow-env --allow-read=. handler_test.ts
+//   record:  RECORD=1 SLACK_BOT_TOKEN=xoxb-... just record slack-channels
+//   replay:  just test slack-channels
 //
 // Verification is the SDK's job and is tested there; this exercises the
 // handler only. Not shipped: *_test.ts and fixtures/ stay out of the pack.
 //
-// The fixtures under fixtures/ were written by hand in the shape Slack's API
-// documents (an xoxb token was not available when the tool was built); re-run
-// the record command against a real workspace to replace them.
+// Only `basic` records. `paged` (a bot in more channels than one page holds)
+// and `missing_scope` (an app installed without channels:read) are
+// hand-written in the shape Slack documents and stay that way: no small
+// workspace with one app can produce either response.
+//
+// fixtures/basic.json is hand-written too (no xoxb token was at hand when
+// the tool was built); delete this paragraph once `just record` has replaced
+// it.
 
-import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1.0.0";
+import {
+  assert,
+  assertEquals,
+  assertMatch,
+  assertRejects,
+} from "jsr:@std/assert@^1.0.0";
 import type { ToolContext } from "jsr:@hessra/tool@^0.3.0";
 import { handler } from "./handler.ts";
 
 const fixtures = new URL("./fixtures/", import.meta.url);
 const recording = Deno.env.get("RECORD") === "1";
+
+// Placeholder ids. A fixture never names the workspace it was recorded in:
+// recordFetch rewrites the live ids to these before the file is written, and
+// replay calls the handler with them.
+const CHANNEL = "C0123ABCDE"; // a channel the bot has been invited to
+const OTHER = "C0999ZZZZZ"; // a public channel the bot is not a member of
+
+/** This tool names no channel; the scrubber still maps these two if they appear. */
+const ids = { channel: CHANNEL, other: OTHER };
 
 interface Exchange {
   request: { method: string; url: string };
@@ -28,14 +47,39 @@ function stripQuery(url: string): string {
   return `${u.origin}${u.pathname}`;
 }
 
+/**
+ * Rewrites Slack ids so the fixture names nobody: the two known channels to
+ * their placeholders, every other channel, user or team id to a numbered one,
+ * stable within a recording. Ids are an upper-case letter and 8 to 10
+ * upper-case alphanumerics with at least one digit; a word in message text
+ * that looks like one is rewritten too, harmlessly. Read the fixture before
+ * committing it anyway: the message text is whatever was in the channel.
+ */
+function scrubber(): (body: string) => string {
+  const seen = new Map<string, string>([
+    [ids.channel, CHANNEL],
+    [ids.other, OTHER],
+  ]);
+  return (body) =>
+    body.replace(/\b[CGUT][A-Z0-9]{8,10}\b/g, (id) => {
+      if (!/\d/.test(id)) return id;
+      let out = seen.get(id);
+      if (!out) {
+        out = `${id[0]}0${String(seen.size - 1).padStart(8, "0")}`;
+        seen.set(id, out);
+      }
+      return out;
+    });
+}
+
 async function loadFixture(name: string): Promise<Exchange[]> {
   const text = await Deno.readTextFile(new URL(`${name}.json`, fixtures));
   return JSON.parse(text) as Exchange[];
 }
 
-// Pages of users.conversations share one URL (the cursor is a query
-// parameter, which the fixture strips), so replay consumes matching
-// exchanges in recorded order instead of returning the first every time.
+// Pages of one method share one URL (the cursor is a query parameter, which
+// the fixture strips), so replay consumes matching exchanges in recorded order
+// instead of returning the first every time.
 function replayFetch(exchanges: Exchange[]): typeof fetch {
   const pending = [...exchanges];
   return (input, init) => {
@@ -60,6 +104,7 @@ function replayFetch(exchanges: Exchange[]): typeof fetch {
 }
 
 function recordFetch(name: string, exchanges: Exchange[]): typeof fetch {
+  const scrub = scrubber();
   return async (input, init) => {
     const res = await globalThis.fetch(input, init);
     const body = await res.text();
@@ -71,7 +116,7 @@ function recordFetch(name: string, exchanges: Exchange[]): typeof fetch {
         method: init?.method ?? "GET",
         url: stripQuery(String(input instanceof Request ? input.url : input)),
       },
-      response: { status: res.status, headers, body },
+      response: { status: res.status, headers, body: scrub(body) },
     });
     await Deno.mkdir(fixtures, { recursive: true });
     await Deno.writeTextFile(
@@ -82,33 +127,48 @@ function recordFetch(name: string, exchanges: Exchange[]): typeof fetch {
   };
 }
 
-/** A context for one named case: real fetch when recording, replay otherwise. */
-async function context(name: string): Promise<ToolContext> {
-  const exchanges: Exchange[] = recording ? [] : await loadFixture(name);
+/**
+ * A context for one named case: real fetch when recording, replay otherwise.
+ * A hand-written case replays even under RECORD=1: no small workspace can
+ * produce its response, and recording it would overwrite it with the wrong
+ * one.
+ */
+async function context(
+  name: string,
+  opts: { handwritten?: boolean } = {},
+): Promise<ToolContext> {
+  const live = recording && !opts.handwritten;
+  const exchanges: Exchange[] = live ? [] : await loadFixture(name);
   return {
     token: "",
     // When replaying, an unset secret gets a placeholder so the handler's
     // "is not set" check passes; the recorded response never needed it.
-    env: (n) => Deno.env.get(n) ?? (recording ? undefined : "fixture"),
-    fetch: recording ? recordFetch(name, exchanges) : replayFetch(exchanges),
+    env: (n) => Deno.env.get(n) ?? (live ? undefined : "fixture"),
+    fetch: live ? recordFetch(name, exchanges) : replayFetch(exchanges),
   };
 }
+
+const SLACK_ID = /^[CG][A-Z0-9]{8,10}$/;
 
 Deno.test("slack_channels: basic case", async () => {
   const ctx = await context("basic");
   const out = JSON.parse(await handler({}, ctx));
-  assertEquals(out.count, 2);
-  assertEquals(out.channels.map((c: { name: string }) => c.name), [
-    "engineering",
-    "support",
-  ]);
-  assertEquals(out.channels[0].id, "C0123ABCDE");
-  assertEquals(out.channels[0].private, false);
-  assertEquals(out.channels[0].topic, "Builds, deploys, incidents");
+  assertEquals(out.count, out.channels.length);
+  assert(out.count >= 1, "the bot is in no channel; invite it to one first");
+  const names = out.channels.map((c: { name: string }) => c.name);
+  assertEquals(names, [...names].sort((a, b) => a.localeCompare(b)));
+  for (const c of out.channels) {
+    assertMatch(c.id, SLACK_ID);
+    assertEquals(typeof c.name, "string");
+    assertEquals(typeof c.private, "boolean");
+    assert(c.members === null || typeof c.members === "number");
+    assertEquals(typeof c.topic, "string");
+    assertEquals(typeof c.purpose, "string");
+  }
 });
 
 Deno.test("slack_channels: a bot in more channels than one page", async () => {
-  const ctx = await context("paged");
+  const ctx = await context("paged", { handwritten: true });
   const out = JSON.parse(await handler({}, ctx));
   assertEquals(out.count, 4);
   assert(out.channels.some((c: { private: boolean }) => c.private));
@@ -119,6 +179,6 @@ Deno.test("slack_channels: a bot in more channels than one page", async () => {
 });
 
 Deno.test("slack_channels: a token without the scope", async () => {
-  const ctx = await context("missing_scope");
+  const ctx = await context("missing_scope", { handwritten: true });
   await assertRejects(() => handler({}, ctx), Error, "missing_scope");
 });

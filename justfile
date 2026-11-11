@@ -21,6 +21,7 @@ regen slug:
     @git diff --stat -- tools/{{slug}}/handler_test.ts || true
 
 # Call the real upstream once and write fixtures/*.json (host read from the manifest).
+# The credential and any ids come from the environment; the test file's header names them.
 record slug:
     #!/usr/bin/env bash
     set -euo pipefail
