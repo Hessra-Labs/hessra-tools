@@ -12,7 +12,7 @@ The manifest asks for exactly the bot scopes the three tools use:
 
 | scope | used by | for |
 |---|---|---|
-| `channels:read`, `groups:read` | `slack_channels` | listing public and private channels and the bot's membership |
+| `channels:read`, `groups:read` | `slack_channels` | listing the public and private channels the bot is a member of |
 | `channels:history`, `groups:history` | `slack_read` | reading messages in channels the bot is a member of |
 | `chat:write` | `slack_post` | posting as the bot |
 

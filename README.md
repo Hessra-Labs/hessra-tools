@@ -30,7 +30,7 @@ The agent runs each tool in its own process with access to exactly the one host 
 | `wiki-summary` | `wiki_summary` | source | en.wikipedia.org | The summary of one English Wikipedia article ([docs](docs/wiki-summary.md)) |
 | `npm-info` | `npm_info` | source | registry.npmjs.org | Metadata for one npm package ([docs](docs/npm-info.md)) |
 | `crates-info` | `crates_info` | source | crates.io | Metadata for one crate on crates.io ([docs](docs/crates-info.md)) |
-| `slack-channels` | `slack_channels` | source | slack.com | The channels the bot can see, with ids ([docs](docs/slack-channels.md)) |
+| `slack-channels` | `slack_channels` | source | slack.com | The channels the bot is a member of, with ids ([docs](docs/slack-channels.md)) |
 | `slack-read` | `slack_read` | source | slack.com | Recent messages from one channel, by id; fronts `slack:channel` ([docs](docs/slack-read.md)) |
 | `slack-post` | `slack_post` | sink | slack.com | Post a message to one channel, by id; fronts `slack:channel` ([docs](docs/slack-post.md)) |
 

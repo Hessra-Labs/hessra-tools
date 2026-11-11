@@ -33,7 +33,7 @@ async function loadFixture(name: string): Promise<Exchange[]> {
   return JSON.parse(text) as Exchange[];
 }
 
-// Pages of conversations.list share one URL (the cursor is a query
+// Pages of users.conversations share one URL (the cursor is a query
 // parameter, which the fixture strips), so replay consumes matching
 // exchanges in recorded order instead of returning the first every time.
 function replayFetch(exchanges: Exchange[]): typeof fetch {
@@ -103,15 +103,19 @@ Deno.test("slack_channels: basic case", async () => {
     "support",
   ]);
   assertEquals(out.channels[0].id, "C0123ABCDE");
-  assertEquals(out.channels[0].member, true);
+  assertEquals(out.channels[0].private, false);
   assertEquals(out.channels[0].topic, "Builds, deploys, incidents");
 });
 
-Deno.test("slack_channels: every channel the bot can see, over two pages", async () => {
-  const ctx = await context("all");
-  const out = JSON.parse(await handler({ member_only: false }, ctx));
+Deno.test("slack_channels: a bot in more channels than one page", async () => {
+  const ctx = await context("paged");
+  const out = JSON.parse(await handler({}, ctx));
   assertEquals(out.count, 4);
-  assert(out.channels.some((c: { member: boolean }) => !c.member));
+  assert(out.channels.some((c: { private: boolean }) => c.private));
+  assertEquals(
+    out.channels.map((c: { name: string }) => c.name),
+    ["engineering", "incidents", "ops-private", "support"],
+  );
 });
 
 Deno.test("slack_channels: a token without the scope", async () => {

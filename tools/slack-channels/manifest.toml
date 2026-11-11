@@ -10,7 +10,7 @@
 
 [tool]
 name = "slack_channels"
-description = "The channels in the Slack workspace the agent's bot can see, with ids, names, topics and whether the bot is a member. Use it to find the channel id slack_read and slack_post take."
+description = "The channels in the Slack workspace the agent's bot is a member of, with ids, names, topics and member counts. Use it to find the channel id slack_read and slack_post take."
 # Informational; bump it with each upload so operators can tell versions apart.
 version = "0.1.0"
 type = "deno"
@@ -32,10 +32,6 @@ net = ["slack.com"]
 
 [input_schema]
 type = "object"
-
-[input_schema.properties.member_only]
-description = "Only channels the bot has been invited to (default true)"
-type = "boolean"
 
 # One capability at the tool's own object id: a leaf is one operation.
 # `source` exposure, as the spec says.

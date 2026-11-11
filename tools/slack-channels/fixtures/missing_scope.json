@@ -1,9 +1,14 @@
 [
   {
-    "request": { "method": "GET", "url": "https://slack.com/api/conversations.list" },
+    "request": {
+      "method": "GET",
+      "url": "https://slack.com/api/users.conversations"
+    },
     "response": {
       "status": 200,
-      "headers": { "content-type": "application/json; charset=utf-8" },
+      "headers": {
+        "content-type": "application/json; charset=utf-8"
+      },
       "body": "{\"ok\":false,\"error\":\"missing_scope\",\"needed\":\"channels:read\",\"provided\":\"chat:write\"}"
     }
   }
