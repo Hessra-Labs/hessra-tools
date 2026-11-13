@@ -1,0 +1,15 @@
+[
+  {
+    "request": {
+      "method": "GET",
+      "url": "https://slack.com/api/conversations.history"
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "body": "{\"ok\":true,\"messages\":[{\"user\":\"U000000001\",\"type\":\"message\",\"ts\":\"1794435846.786409\",\"client_msg_id\":\"689ac674-b92f-4e3a-87cd-0a7110d625b2\",\"text\":\"The Transmuters had built a structure that dwarfed universes, but touched each one only lightly. They hadn\\u2019t turned whole worlds to rubble, they hadn\\u2019t reshaped galaxies in their image. Having evolved on some distant, finite world, they\\u2019d inherited the most valuable survival trait of all. Restraint.\",\"team\":\"T000000002\",\"blocks\":[{\"type\":\"rich_text\",\"block_id\":\"dd6Vr\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"text\",\"text\":\"The Transmuters had built a structure that dwarfed universes, but touched each one only lightly. They hadn\\u2019t turned whole worlds to rubble, they hadn\\u2019t reshaped galaxies in their image. Having evolved on some distant, finite world, they\\u2019d inherited the most valuable survival trait of all. Restraint.\"}]}]}]},{\"user\":\"U000000001\",\"type\":\"message\",\"ts\":\"1794435409.933719\",\"client_msg_id\":\"0f784df5-24a3-4b6f-b61d-42a60db7846d\",\"text\":\"We have just folded space from Ix. Many machines on Ix. New machines. Better than those on Richese.\",\"team\":\"T000000002\",\"blocks\":[{\"type\":\"rich_text\",\"block_id\":\"lwHu3\",\"elements\":[{\"type\":\"rich_text_section\",\"elements\":[{\"type\":\"text\",\"text\":\"We have just folded space from Ix. Many machines on Ix. New machines. Better than those on Richese.\"}]}]}]},{\"subtype\":\"channel_join\",\"user\":\"U000000003\",\"text\":\"<@U000000003> has joined the channel\",\"inviter\":\"U000000001\",\"type\":\"message\",\"ts\":\"1794435291.952009\"},{\"subtype\":\"channel_join\",\"user\":\"U000000001\",\"text\":\"<@U000000001> has joined the channel\",\"type\":\"message\",\"ts\":\"1794435255.445859\"}],\"has_more\":false,\"pin_count\":0,\"channel_actions_ts\":null,\"channel_actions_count\":0}"
+    }
+  }
+]

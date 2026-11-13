@@ -1,0 +1,37 @@
+[spec]
+slug = "slack"
+description = "A Slack workspace, through one bot token: the channels the agent's bot is a member of, recent messages from one channel, and posting to one channel, all by channel id (C...)."
+upstream = "slack.com"
+secrets = ["SLACK_BOT_TOKEN"]
+auth = "bearer"
+
+[hints]
+SLACK_BOT_TOKEN = "Create the Hessra Slack app from docs/slack-setup.md in Hessra-Labs/hessra-tools, install it to your workspace, invite the bot to the channels, then copy its Bot User OAuth Token (xoxb-...)."
+
+[resource]
+class = "slack:channel"
+member = { label = "channel", argument = "channel" }
+
+[[expose]]
+operation = "read"
+description = "Recent messages from one Slack channel the agent's bot is a member of, newest first, by channel id (C...). Returns author ids, timestamps and text; threads are not expanded."
+exposure = "source"
+[expose.input]
+channel = { type = "string", description = "Channel id, like C0123ABCDE (not the #name); the agent's roster classes which ids are allowed" }
+limit = { type = "integer", description = "How many messages, 1 to 100 (default 20)", optional = true, minimum = 1, maximum = 100 }
+
+[[expose]]
+operation = "post"
+description = "Post one message to a Slack channel the agent's bot is a member of, by channel id (C...), optionally as a reply in a thread."
+exposure = "sink"
+[expose.input]
+channel = { type = "string", description = "Channel id, like C0123ABCDE (not the #name); the agent's roster classes which ids are allowed" }
+text = { type = "string", description = "The message, in Slack mrkdwn; up to 4000 characters" }
+thread_ts = { type = "string", description = "The ts of a message in the channel to reply under, for a thread reply", optional = true }
+
+[[expose]]
+name = "slack_channels"
+operation = "list"
+description = "The channels in the Slack workspace the agent's bot is a member of, with ids, names, topics and purposes. Use it to find the channel id slack_read and slack_post take."
+exposure = "source"
+member = false

@@ -1,5 +1,7 @@
 # slack_read
 
+> Kept for migration: this tool is one operation of the `slack` package ([slack.md](slack.md)), which replaces the three Slack packages on hessra-agent 0.8.0 and later.
+
 Recent messages from one Slack channel the bot is a member of.
 
 ## Inputs

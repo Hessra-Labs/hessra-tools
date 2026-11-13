@@ -1,6 +1,6 @@
 # Slack: bring your own app
 
-The three Slack tools (`slack_channels`, `slack_read`, `slack_post`) share one credential, a bot token from a Slack app that you create in your own workspace. Hessra publishes the app manifest; the app, its scopes and its token stay on your side. Hessra holds nothing.
+The Slack package (`tool:slack`, exposing `slack_channels`, `slack_read` and `slack_post`; see [slack.md](slack.md)) uses one credential, a bot token from a Slack app that you create in your own workspace. Hessra publishes the app manifest; the app, its scopes and its token stay on your side. Hessra holds nothing. The three earlier single-tool packages take the same token.
 
 ## 1. Create the app from the manifest
 
@@ -32,20 +32,20 @@ It prompts without echo; or pipe the token in. The value lives in `~/.hessra/age
 
 A bot reads and posts only in channels it is a member of. In each channel the agent should see or speak in: `/invite @<your app name>`. `slack_channels` shows which channels the bot has been invited to.
 
-## 4. Pin the agent to channels in the console
+## 4. Class the agent's channels in the console
 
-`slack_read` and `slack_post` front the class `slack:channel`; each call names one channel by id, and the agent's roster decides which ids are allowed. In the console, open the tool's page under Registries and use **Pin to channels and add**: one row per channel id, each with its own labels. The channel id is in Slack under the channel's details (About, at the bottom), or in `slack_channels`'s output. A call naming any other channel is denied before the tool runs, with the pinned ids in the reason.
+`slack_read` and `slack_post` serve members of the class `slack:channel`; each call names one channel by id, and the agent's roster decides which ids are allowed and as what. In the console, open the package's page under Registries and use **Choose channels by class and add**: each class names its channel ids, and for each operation keeps the publisher's labels, sets its own, or is denied. The channel id is in Slack under the channel's details (About, at the bottom), or in `slack_channels`'s output. A call naming a channel in no class is denied before the tool runs, and the denial says so. `slack_channels` takes no channel, so it is one entry-level choice rather than one per class.
 
 Two shapes worth knowing:
 
-- **Read anywhere, post to one place.** Pin `slack_read` to the channels the agent should follow and `slack_post` to a single channel such as `#agent-notes`. The sink's row keeps the manifest's preclusions, so a session that has read third-party text cannot post; drop the preclusion on that one row if the pinned channel is a place where relayed text is the point, which is a judgment the roster records.
-- **Add unpinned.** Adopting the manifest as published gives the tool every channel the bot is in. The bot's membership is then the only narrowing, and `slack_channels` tells you what that is.
+- **Read anywhere, post to one place.** An `internal` class with the channels the agent should follow (read under the publisher's labels, post denied) and an `agent-notes` class with the one channel it may speak in (post allowed). The sink's row keeps the manifest's preclusions, so a session that has read third-party text cannot post; drop the preclusion on the `agent-notes` post row if relayed text is the point there, which is a judgment the roster records.
+- **Add unclassified.** Adopting the manifest as published gives every operation every channel the bot is in. The bot's membership is then the only narrowing, and `slack_channels` tells you what that is.
 
-Issue a config version and the agent installs the tools at its next start or `hessra-agent update`. Pins change the same way: edit the rows on the agent or agent type page and issue again. Nothing about pins touches the Slack app.
+Issue a config version and the agent installs the package at its next start or `hessra-agent update`. Classes change the same way: **Edit classes** on the agent or agent type page and issue again. Nothing about classes touches the Slack app. An entry on the earlier single-tool packages, pinned to channels, has **Migrate to classes** on the same page.
 
 ## What the tools do not do
 
 - No DMs: a conversation id starting with `D` is refused. Reading a person's direct messages is a different resource and, if it is ever wanted, a different tool.
 - No search: `search.messages` needs a user token, which would make the agent act as a person. The tools act as the bot.
-- No thread expansion in `slack_read`; it reports `thread_ts` and the reply count, and a thread is one `conversations.replies` call away as a later tool.
+- No thread expansion in `slack_read`; it reports `thread_ts` and the reply count, and a thread is one `conversations.replies` call away as a later operation.
 - No user name resolution: messages carry user ids. Looking names up is another scope (`users:read`) and another source of third-party text.

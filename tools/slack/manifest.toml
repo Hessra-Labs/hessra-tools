@@ -1,0 +1,113 @@
+# slack -- Hessra app package manifest, derived by `hessra-agent tool new`
+# from SPEC.toml. One package, one object id, several model-facing tools: each
+# `[[tool.expose]]` below is one tool over one operation, and each operation
+# has exactly one `[[capability]]` row. Change the spec and re-run
+# `tool new --force` rather than editing the derived lines; `description`
+# wording and `version` are yours. Needs hessra-agent 0.8.0 or later.
+#
+# Ship it: `hessra-agent tool lint <dir>`, `hessra-agent tool pack <dir>`, then
+# `hessra-agent tool publish <pack> --registry <name>` from an operator session
+# (`hessra-agent operator login <authority>`), or upload the pack on the
+# console's Registries page. It lands on the provisional channel for a
+# reviewer to bless.
+
+[tool]
+name = "slack"
+description = "A Slack workspace, through one bot token: the channels the agent's bot is a member of, recent messages from one channel, and posting to one channel, all by channel id (C...)."
+# Informational; bump it with each upload so operators can tell versions apart.
+version = "0.1.0"
+type = "deno"
+entry = "tool.ts"
+object_id = "tool:slack"
+# Environment variable names this package needs. A proposal: a roster entry that
+# adopts this manifest passes them; an inline entry passes only what it lists.
+env = ["SLACK_BOT_TOKEN"]
+
+# Shown by the agent when a name above is unset: how the operator obtains it.
+[tool.env_hints]
+SLACK_BOT_TOKEN = "Create the Hessra Slack app from docs/slack-setup.md in Hessra-Labs/hessra-tools, install it to your workspace, invite the bot to the channels, then copy its Bot User OAuth Token (xoxb-...)."
+
+# This package fronts a class of resources, not itself. A tool whose row below
+# sits at the class takes one member per call, designated by the argument
+# named here; a tool whose row sits at the object id has no member. A roster
+# classifies members ([object.classify]) and gives its rows a class.
+[tool.resource]
+class = "slack:channel"
+member = { label = "channel", argument = "channel" }
+
+# What the process may reach. Everything not listed is denied.
+[tool.permissions]
+net = ["slack.com"]
+
+# slack_read: source, takes the member
+[[tool.expose]]
+name = "slack_read"
+operation = "read"
+description = "Recent messages from one Slack channel the agent's bot is a member of, newest first, by channel id (C...). Returns author ids, timestamps and text; threads are not expanded."
+introduces_foreign_content = true
+[tool.expose.input_schema]
+required = ["channel"]
+type = "object"
+
+[tool.expose.input_schema.properties.channel]
+description = "Channel id, like C0123ABCDE (not the #name); the agent's roster classes which ids are allowed"
+type = "string"
+
+[tool.expose.input_schema.properties.limit]
+description = "How many messages, 1 to 100 (default 20)"
+maximum = 100
+minimum = 1
+type = "integer"
+
+# slack_post: sink, takes the member
+[[tool.expose]]
+name = "slack_post"
+operation = "post"
+description = "Post one message to a Slack channel the agent's bot is a member of, by channel id (C...), optionally as a reply in a thread."
+[tool.expose.input_schema]
+required = ["channel", "text"]
+type = "object"
+
+[tool.expose.input_schema.properties.channel]
+description = "Channel id, like C0123ABCDE (not the #name); the agent's roster classes which ids are allowed"
+type = "string"
+
+[tool.expose.input_schema.properties.text]
+description = "The message, in Slack mrkdwn; up to 4000 characters"
+type = "string"
+
+[tool.expose.input_schema.properties.thread_ts]
+description = "The ts of a message in the channel to reply under, for a thread reply"
+type = "string"
+
+# slack_channels: source, no member
+[[tool.expose]]
+name = "slack_channels"
+operation = "list"
+description = "The channels in the Slack workspace the agent's bot is a member of, with ids, names, topics and purposes. Use it to find the channel id slack_read and slack_post take."
+introduces_foreign_content = true
+[tool.expose.input_schema]
+type = "object"
+
+[tool.expose.input_schema.properties]
+
+# slack_read (source): at the class, takes the member
+[[capability]]
+resource = "slack:channel"
+operation = "read"
+conferring = ["untrusted_input"]
+precluding = []
+
+# slack_post (sink): at the class, takes the member
+[[capability]]
+resource = "slack:channel"
+operation = "post"
+conferring = []
+precluding = ["untrusted_input", "provisional"]
+
+# slack_channels (source): at the object id, no member
+[[capability]]
+resource = "tool:slack"
+operation = "list"
+conferring = ["untrusted_input"]
+precluding = []

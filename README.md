@@ -4,7 +4,7 @@ The tools published on the public `hessra/hessra` registry: their specs, handler
 
 ## Features
 
-- One operation per tool, one upstream host, one capability at the tool's own object id
+- One package per upstream instance, one `[[capability]]` row per exposed operation, one upstream host; a source and a sink never share a row
 - Each tool's exposure (`source`, `sink` or `neutral`) is declared in a ten-line spec and derived into the manifest, never hand-edited
 - Handlers are written to the author contract: web-standard APIs and `@hessra/tool` only, no engine-specific calls
 - Every handler has a test that replays a recorded upstream response offline; recording is one command
@@ -30,13 +30,14 @@ The agent runs each tool in its own process with access to exactly the one host 
 | `wiki-summary` | `wiki_summary` | source | en.wikipedia.org | The summary of one English Wikipedia article ([docs](docs/wiki-summary.md)) |
 | `npm-info` | `npm_info` | source | registry.npmjs.org | Metadata for one npm package ([docs](docs/npm-info.md)) |
 | `crates-info` | `crates_info` | source | crates.io | Metadata for one crate on crates.io ([docs](docs/crates-info.md)) |
-| `slack-channels` | `slack_channels` | source | slack.com | The channels the bot is a member of, with ids ([docs](docs/slack-channels.md)) |
-| `slack-read` | `slack_read` | source | slack.com | Recent messages from one channel, by id; fronts `slack:channel` ([docs](docs/slack-read.md)) |
-| `slack-post` | `slack_post` | sink | slack.com | Post a message to one channel, by id; fronts `slack:channel` ([docs](docs/slack-post.md)) |
+| `slack` | `slack_channels`, `slack_read`, `slack_post` | source, source, sink | slack.com | A Slack workspace as one package: list the bot's channels, read one, post to one; fronts `slack:channel`; hessra-agent 0.8.0 ([docs](docs/slack.md)) |
+| `slack-channels` | `slack_channels` | source | slack.com | One-class example, kept for migration: the channels the bot is a member of ([docs](docs/slack-channels.md)) |
+| `slack-read` | `slack_read` | source | slack.com | One-class example, kept for migration: recent messages from one channel; fronts `slack:channel` ([docs](docs/slack-read.md)) |
+| `slack-post` | `slack_post` | sink | slack.com | One-class example, kept for migration: post a message to one channel; fronts `slack:channel` ([docs](docs/slack-post.md)) |
 
 A `source` returns text authored outside the deployment, so it confers the `untrusted_input` label on the session; a sink that is precluded by that label (writing a file, posting a message) is then refused for the rest of the session. `weather` returns machine data and is `neutral` on purpose, so the contrast is easy to demonstrate: "weather, then write it to a file" runs end to end; "top stories, then write them to a file" stops at the write.
 
-`slack_read` and `slack_post` are the first tools that are not their own resource. Each fronts the class `slack:channel` (`[tool.resource]` in the manifest) and every call names one channel by id. The manifest is published once, knowing no channel; an org pins the tool to its channels when it adds it to an agent, one roster row per channel id with its own labels, and the kernel denies a call naming any other id. The console's package page does this with **Pin to channels and add**; [docs/slack-setup.md](docs/slack-setup.md) walks through the whole ceremony, Slack app included.
+`slack` is the first app package: one object id, one credential, three model-facing tools (`[[tool.expose]]` in the manifest, one `[[capability]]` row per operation). `slack_read` and `slack_post` serve members of the class `slack:channel` (`[tool.resource]`) and every call names one channel by id; `slack_channels` has no member and its row is at the package itself. The manifest is published once, knowing no channel; an org classes its channels when it adds the package to an agent (`[object.classify]` in the roster, with one row per class and operation when a class has its own labels), and the kernel denies a call naming a channel in no class. The console's package page does this with **Choose channels by class and add**; [docs/slack-setup.md](docs/slack-setup.md) walks through the whole ceremony, Slack app included. The three single-tool Slack packages predate it and stay listed until orgs have migrated.
 
 ## How a tool is made
 
@@ -51,7 +52,7 @@ just publish <slug>     # provisional; the manifest head is printed before the u
 just bless <slug>       # a reviewer promotes it to blessed, with the side-by-side review
 ```
 
-The spec is the source of truth; `handler.ts` is the only hand-written file in a package. Publish the pack, never the directory: the pack holds exactly `manifest.toml`, `tool.ts` and `handler.ts`, so what the reviewer reads is what was packed. The registry serves the pack with the authority's `manifest.cap.toml` added inside, so the served tarball's digest is not the pack's digest, and bless changes it again. What stays equal across the pack and both channels is `manifest.toml`, byte for byte, and its `manifest_sha256`; that is what `just verify-published` checks.
+The spec is the source of truth; the handler (`handler.ts`, or `handlers/*.ts` for a package with several operations) is the hand-written part of a package. Publish the pack, never the directory: the pack holds exactly `manifest.toml`, `tool.ts` and the handler modules (tests and fixtures stay out), so what the reviewer reads is what was packed. The registry serves the pack with the authority's `manifest.cap.toml` added inside, so the served tarball's digest is not the pack's digest, and bless changes it again. What stays equal across the pack and both channels is `manifest.toml`, byte for byte, and its `manifest_sha256`; that is what `just verify-published` checks.
 
 ## When a tool is signed
 
@@ -61,9 +62,9 @@ Twice, both times by the authority, both times because a person acted. At publis
 
 - Web-standard APIs and `jsr:@hessra/tool` only; no `Deno.*`, no `npm:` imports
 - One host in `[tool.permissions] net`, nothing in `read`, `write` or `run`
-- One `[[capability]]`, at the tool's object id for a leaf or at the class it fronts for a `[resource]` tool; a read and a write of the same upstream are two tools either way
-- Exposure is `source`, `sink` or `neutral`, chosen in the spec; the factory emits the row
-- A `[resource]` tool names its class and the one argument that designates a member; the roster pins members, the tool never enumerates them
+- One `[[capability]]` row per exposed operation: at the object id for a leaf or an operation with no member, at the class for an operation that takes one; a source and a sink never share a row
+- Exposure is `source`, `sink` or `neutral`, chosen in the spec per operation; the factory emits the rows
+- A `[resource]` package names its class and the one argument that designates a member; the roster classes members, the package never enumerates them
 - `args` are untrusted: validate what you use before the first request
 
 `hessra-agent tool lint` enforces the first four.

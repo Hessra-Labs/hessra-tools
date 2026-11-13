@@ -1,5 +1,7 @@
 # slack_channels
 
+> Kept for migration: this tool is one operation of the `slack` package ([slack.md](slack.md)), which replaces the three Slack packages on hessra-agent 0.8.0 and later.
+
 The channels the bot is a member of, with the ids `slack_read` and `slack_post` take.
 
 ## Inputs
