@@ -8,6 +8,13 @@
 // workspace's channel directory is never fetched, so what the model can learn
 // about the workspace is bounded by the bot's membership, which the org
 // controls in Slack. Pages are followed one after another.
+//
+// This is also the package's listing (`[tool.resource.discover]` in the
+// manifest): the harness runs it itself and reads the result against the
+// listing contract, a top-level `members` array of `{id, name, facts}`,
+// keeping ids, names and the declared facts for the operator. The flags under
+// `facts` are Slack's own (is_private, is_ext_shared, is_shared, is_general);
+// topic and purpose are for the model only and are never kept by the harness.
 
 import type { ToolContext } from "jsr:@hessra/tool@^0.4.0";
 import { slackCall } from "./lib.ts";
@@ -24,8 +31,28 @@ interface Channel {
   name: string;
   is_private?: boolean;
   is_archived?: boolean;
+  is_ext_shared?: boolean;
+  is_shared?: boolean;
+  is_general?: boolean;
   topic?: { value?: string };
   purpose?: { value?: string };
+}
+
+/** The declared facts of the listing, as the manifest names them. */
+export interface Facts {
+  is_private: boolean;
+  is_ext_shared: boolean;
+  is_shared: boolean;
+  is_general: boolean;
+}
+
+/** One member of the listing contract, with the model's extra fields. */
+export interface Member {
+  id: string;
+  name: string;
+  facts: Facts;
+  topic: string;
+  purpose: string;
 }
 
 interface ChannelList {
@@ -53,15 +80,20 @@ export async function handler(_args: Args, ctx: ToolContext): Promise<string> {
     cursor = data.response_metadata?.next_cursor ?? "";
     if (!cursor) break;
   }
-  const out = channels
+  const members: Member[] = channels
     .filter((c) => !c.is_archived)
     .map((c) => ({
       id: c.id,
       name: c.name,
-      private: c.is_private ?? false,
+      facts: {
+        is_private: c.is_private ?? false,
+        is_ext_shared: c.is_ext_shared ?? false,
+        is_shared: c.is_shared ?? false,
+        is_general: c.is_general ?? false,
+      },
       topic: c.topic?.value ?? "",
       purpose: c.purpose?.value ?? "",
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  return JSON.stringify({ count: out.length, channels: out }, null, 2);
+  return JSON.stringify({ count: members.length, members }, null, 2);
 }

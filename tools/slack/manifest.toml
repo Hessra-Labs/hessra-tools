@@ -3,7 +3,7 @@
 # `[[tool.expose]]` below is one tool over one operation, and each operation
 # has exactly one `[[capability]]` row. Change the spec and re-run
 # `tool new --force` rather than editing the derived lines; `description`
-# wording and `version` are yours. Needs hessra-agent 0.8.0 or later.
+# wording and `version` are yours. Needs hessra-agent 0.10.0 or later.
 #
 # Ship it: `hessra-agent tool lint <dir>`, `hessra-agent tool pack <dir>`, then
 # `hessra-agent tool publish <pack> --registry <name>` from an operator session
@@ -15,7 +15,7 @@
 name = "slack"
 description = "A Slack workspace, through one bot token: the channels the agent's bot is a member of, recent messages from one channel, and posting to one channel, all by channel id (C...)."
 # Informational; bump it with each upload so operators can tell versions apart.
-version = "0.1.0"
+version = "0.2.0"
 type = "deno"
 entry = "tool.ts"
 object_id = "tool:slack"
@@ -34,6 +34,15 @@ SLACK_BOT_TOKEN = "Create the Hessra Slack app from docs/slack-setup.md in Hessr
 [tool.resource]
 class = "slack:channel"
 member = { label = "channel", argument = "channel" }
+
+# The harness lists the members itself through this operation (at start,
+# every few minutes, and when a call names a member it has not seen) and
+# keeps each member's id, name and these facts for the operator. The
+# handler returns {"members": [{"id", "name", "facts": {...}}]};
+# nothing listed reaches the model except through a model call.
+[tool.resource.discover]
+operation = "list"
+facts = ["is_private", "is_ext_shared", "is_shared", "is_general"]
 
 # What the process may reach. Everything not listed is denied.
 [tool.permissions]
@@ -84,7 +93,7 @@ type = "string"
 [[tool.expose]]
 name = "slack_channels"
 operation = "list"
-description = "The channels in the Slack workspace the agent's bot is a member of, with ids, names, topics and purposes. Use it to find the channel id slack_read and slack_post take."
+description = "The channels in the Slack workspace the agent's bot is a member of, with ids, names, topics, purposes and sharing flags. Use it to find the channel id slack_read and slack_post take."
 introduces_foreign_content = true
 [tool.expose.input_schema]
 type = "object"

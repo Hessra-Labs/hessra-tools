@@ -11,6 +11,9 @@ SLACK_BOT_TOKEN = "Create the Hessra Slack app from docs/slack-setup.md in Hessr
 [resource]
 class = "slack:channel"
 member = { label = "channel", argument = "channel" }
+# The harness runs `list` itself to learn the channels (ids, names and these
+# Slack flags) for the operator's console; the model learns nothing from it.
+discover = { operation = "list", facts = ["is_private", "is_ext_shared", "is_shared", "is_general"] }
 
 [[expose]]
 operation = "read"
@@ -32,6 +35,6 @@ thread_ts = { type = "string", description = "The ts of a message in the channel
 [[expose]]
 name = "slack_channels"
 operation = "list"
-description = "The channels in the Slack workspace the agent's bot is a member of, with ids, names, topics and purposes. Use it to find the channel id slack_read and slack_post take."
+description = "The channels in the Slack workspace the agent's bot is a member of, with ids, names, topics, purposes and sharing flags. Use it to find the channel id slack_read and slack_post take."
 exposure = "source"
 member = false

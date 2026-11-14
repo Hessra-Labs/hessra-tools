@@ -17,33 +17,47 @@ import {
   assertRejects,
 } from "jsr:@std/assert@^1.0.0";
 import { context, SLACK_ID } from "./replay_test.ts";
-import { handler } from "./list.ts";
+import { handler, type Member } from "./list.ts";
 
 const fixtures = new URL("../fixtures/list/", import.meta.url);
+
+/** The facts the manifest declares; the harness keeps exactly these. */
+const FACTS = ["is_private", "is_ext_shared", "is_shared", "is_general"];
+
+/** The listing contract the harness reads: `members` of `{id, name, facts}`. */
+function assertListing(out: { count: number; members: Member[] }) {
+  assert(Array.isArray(out.members), "a top-level members array");
+  assertEquals(out.count, out.members.length);
+  for (const m of out.members) {
+    assertMatch(m.id, SLACK_ID);
+    assertEquals(typeof m.name, "string");
+    const facts: Record<string, unknown> = { ...m.facts };
+    assertEquals(Object.keys(facts).sort(), [...FACTS].sort());
+    for (const f of FACTS) {
+      assertEquals(typeof facts[f], "boolean");
+    }
+    assertEquals(typeof m.topic, "string");
+    assertEquals(typeof m.purpose, "string");
+  }
+}
 
 Deno.test("slack_channels: basic case", async () => {
   const ctx = await context(fixtures, "basic");
   const out = JSON.parse(await handler({}, ctx));
-  assertEquals(out.count, out.channels.length);
+  assertListing(out);
   assert(out.count >= 1, "the bot is in no channel; invite it to one first");
-  const names = out.channels.map((c: { name: string }) => c.name);
+  const names = out.members.map((c: Member) => c.name);
   assertEquals(names, [...names].sort((a, b) => a.localeCompare(b)));
-  for (const c of out.channels) {
-    assertMatch(c.id, SLACK_ID);
-    assertEquals(typeof c.name, "string");
-    assertEquals(typeof c.private, "boolean");
-    assertEquals(typeof c.topic, "string");
-    assertEquals(typeof c.purpose, "string");
-  }
 });
 
 Deno.test("slack_channels: a bot in more channels than one page", async () => {
   const ctx = await context(fixtures, "paged", { handwritten: true });
   const out = JSON.parse(await handler({}, ctx));
+  assertListing(out);
   assertEquals(out.count, 4);
-  assert(out.channels.some((c: { private: boolean }) => c.private));
+  assert(out.members.some((c: Member) => c.facts.is_private));
   assertEquals(
-    out.channels.map((c: { name: string }) => c.name),
+    out.members.map((c: Member) => c.name),
     ["engineering", "incidents", "ops-private", "support"],
   );
 });

@@ -1,6 +1,6 @@
 # slack
 
-A Slack workspace as one package: the channels the agent's bot is a member of (`slack_channels`), recent messages from one channel (`slack_read`) and posting to one channel (`slack_post`), through one bot token. Object id `tool:slack`; it needs hessra-agent 0.8.0 or later. The three earlier packages (`slack-channels`, `slack-read`, `slack-post`) are the same handlers as three roster entries; they stay listed as the one-class examples until orgs have migrated, and [how to migrate](#migrating-from-the-three-packages) is below.
+A Slack workspace as one package: the channels the agent's bot is a member of (`slack_channels`), recent messages from one channel (`slack_read`) and posting to one channel (`slack_post`), through one bot token. Object id `tool:slack`; it needs hessra-agent 0.8.0 or later, and 0.10.0 from version 0.2.0, which declares its listing (see [Discovery](#discovery)). The three earlier packages (`slack-channels`, `slack-read`, `slack-post`) are the same handlers as three roster entries; they stay listed as the one-class examples until orgs have migrated, and [how to migrate](#migrating-from-the-three-packages) is below.
 
 ## The exposed tools
 
@@ -17,10 +17,10 @@ One `[[capability]]` row per operation. `slack_read` and `slack_post` serve memb
 No inputs. Output:
 
 ```json
-{ "count": 2, "channels": [ { "id": "C0123ABCDE", "name": "engineering", "private": false, "topic": "...", "purpose": "..." } ] }
+{ "count": 2, "members": [ { "id": "C0123ABCDE", "name": "engineering", "facts": { "is_private": false, "is_ext_shared": false, "is_shared": false, "is_general": false }, "topic": "...", "purpose": "..." } ] }
 ```
 
-Sorted by name; archived channels are left out. The upstream call is `users.conversations` for the bot itself, not `conversations.list`, so the workspace's channel directory is never fetched: what the model can learn about the workspace is bounded by the bot's membership, which the org controls in Slack.
+Sorted by name; archived channels are left out. The shape is the listing contract the harness reads (`members` of `{id, name, facts}`); `topic` and `purpose` are for the model and the harness never keeps them. The upstream call is `users.conversations` for the bot itself, not `conversations.list`, so the workspace's channel directory is never fetched: what the model can learn about the workspace is bounded by the bot's membership, which the org controls in Slack.
 
 ### slack_read
 
@@ -56,7 +56,11 @@ Slack API errors arrive as HTTP 200 with `ok = false`; every operation turns the
 
 ## Classes in the roster
 
-An org adds the package to an agent by class in the console (**Choose channels by class and add** on the package page): each class names the channel ids in it. Under the publisher's labels the entry stays on the manifest, and a channel in no class is denied by name. A class with its own labels takes the entry inline, one row per class and operation: a `customer` class whose `read` row confers `customer_data` and has no `post` row is channels the agent may read and never post to; an `agent-notes` class whose `post` row drops the `untrusted_input` preclusion is the one place relayed text may land, and the roster is where that judgment is recorded. `list` is not per class: it has one entry-level choice. See [slack-setup.md](slack-setup.md).
+An org adds the package to an agent by class in the console (**Choose channels by class and add** on the package page): each class names the channel ids in it, picked from the channels the agent listed once it has run, or typed. Under the publisher's labels the entry stays on the manifest, and a channel in no class is denied by name. A class with its own labels takes the entry inline, one row per class and operation: a `customer` class whose `read` row confers `customer_data` and has no `post` row is channels the agent may read and never post to; an `agent-notes` class whose `post` row drops the `untrusted_input` preclusion is the one place relayed text may land, and the roster is where that judgment is recorded. `list` is not per class: it has one entry-level choice. See [slack-setup.md](slack-setup.md).
+
+## Discovery
+
+The manifest declares `[tool.resource.discover]`: `list` is the package's listing, and `is_private`, `is_ext_shared`, `is_shared` and `is_general` are the facts it reports per channel. The agent runs `slack_channels` itself, at start and every fifteen minutes, and within a minute of a call that names a channel it has not seen, and keeps each channel's id, name and those four flags in `~/.hessra/discovered/tool-slack.toml`. Nothing else from the result is kept, and nothing kept reaches the model: the tool descriptions name the classifier's ids and no listed name. On an enrolled agent the listing also goes to the org authority, where the agent's page shows the channels by name with a class picker and lists the ones no class names, with how often the model was denied for naming each. Offline, `hessra-agent members tool:slack` prints the same table. The listing is designations only: classes, rows and labels still change by issuing config.
 
 ## Example prompts
 
@@ -72,7 +76,7 @@ An org adds the package to an agent by class in the console (**Choose channels b
 
 ## Migrating from the three packages
 
-1. Every agent that will hold the package runs hessra-agent 0.8.0 or later; `tool:slack` is published and blessed.
+1. Every agent that will hold the package runs hessra-agent 0.8.0 or later (0.10.0 for version 0.2.0); `tool:slack` is published and blessed.
 2. On each agent or agent type: add `tool:slack` by class with the channel ids the `slack-read` and `slack-post` entries listed (the console's **Migrate to classes** on a pinned entry shows the classes those pins amount to). `list` keeps the publisher's labels.
 3. Remove `tool:slack-read`, `tool:slack-post` and `tool:slack-channels` from the roster; issue a config version; `hessra-agent update` on the machine.
 4. Later, the three packages are delisted from both channels and their specs and directories leave this repo.
