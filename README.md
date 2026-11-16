@@ -30,7 +30,7 @@ The agent runs each tool in its own process with access to exactly the one host 
 | `wiki-summary` | `wiki_summary` | source | en.wikipedia.org | The summary of one English Wikipedia article ([docs](docs/wiki-summary.md)) |
 | `npm-info` | `npm_info` | source | registry.npmjs.org | Metadata for one npm package ([docs](docs/npm-info.md)) |
 | `crates-info` | `crates_info` | source | crates.io | Metadata for one crate on crates.io ([docs](docs/crates-info.md)) |
-| `slack` | `slack_channels`, `slack_read`, `slack_post` | source, source, sink | slack.com | A Slack workspace as one package: list the bot's channels, read one, post to one; fronts `slack:channel` and lists its members for the console; hessra-agent 0.10.0 ([docs](docs/slack.md)) |
+| `slack` | `slack_channels`, `slack_read`, `slack_post` | source, source, sink | slack.com | A Slack workspace as one package: list the bot's channels, read one, post to one; fronts `slack:channel`, lists its members for the console and proposes starter classes; hessra-agent 0.11.0 ([docs](docs/slack.md)) |
 | `slack-channels` | `slack_channels` | source | slack.com | One-class example, kept for migration: the channels the bot is a member of ([docs](docs/slack-channels.md)) |
 | `slack-read` | `slack_read` | source | slack.com | One-class example, kept for migration: recent messages from one channel; fronts `slack:channel` ([docs](docs/slack-read.md)) |
 | `slack-post` | `slack_post` | sink | slack.com | One-class example, kept for migration: post a message to one channel; fronts `slack:channel` ([docs](docs/slack-post.md)) |

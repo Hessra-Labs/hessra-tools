@@ -60,7 +60,13 @@ An org adds the package to an agent by class in the console (**Choose channels b
 
 ## Discovery
 
-The manifest declares `[tool.resource.discover]`: `list` is the package's listing, and `is_private`, `is_ext_shared`, `is_shared` and `is_general` are the facts it reports per channel. The agent runs `slack_channels` itself, at start and every fifteen minutes, and within a minute of a call that names a channel it has not seen, and keeps each channel's id, name and those four flags in `~/.hessra/discovered/tool-slack.toml`. Nothing else from the result is kept, and nothing kept reaches the model: the tool descriptions name the classifier's ids and no listed name. On an enrolled agent the listing also goes to the org authority, where the agent's page shows the channels by name with a class picker and lists the ones no class names, with how often the model was denied for naming each. Offline, `hessra-agent members tool:slack` prints the same table. The listing is designations only: classes, rows and labels still change by issuing config.
+The manifest declares `[tool.resource.discover]`: `list` is the package's listing, and `is_private`, `is_ext_shared`, `is_shared` and `is_general` are the facts it reports per channel. The agent runs `slack_channels` itself, at start and every fifteen minutes, and within a minute of a call that names a channel it has not seen, and keeps each channel's id, name and those four flags in `~/.hessra/discovered/tool-slack.toml`. Nothing else from the result is kept, and nothing kept reaches the model: the tool descriptions name the classifier's ids, the rules' conditions and no listed name. On an enrolled agent the listing also goes to the org authority, where the agent's page shows the channels by name with a class picker and lists the ones no class names, with how often the model was denied for naming each. Offline, `hessra-agent members tool:slack` prints the same table. The listing is designations only: classes, rows and labels still change by issuing config.
+
+## Rules and starter classes
+
+A class may be a table of channel ids, or a rule over the facts the listing reports (`[[object.classify.rule]] class = "shared", when = { is_shared = true }`), or a name prefix (`name_prefix = "vendor-"`). Table entries are read first, then rules top to bottom, then the default. A rule delegates classification: `is_shared` is set by whoever can share a channel, a name prefix by anyone who can rename one. A fact the listing did not report never matches, so a channel created since the last listing is listed in the call that first names it, and a rule may bound how old the facts it reads may be (`fresh = "2m"`, 1m to 24h): past the bound the agent lists again before deciding, and refuses the call (`denied:stale`) if it cannot. Put `fresh` on a rule that leads to a class with a `post` row; a read of a channel whose sharing changed in the last fifteen minutes still carries `untrusted_input`.
+
+The package proposes starter classes (`[tool.resource.starter]`, from `[resource.starter]` in the spec): `shared` (`is_shared = true`), then `private` (`is_private = true`), then `internal` (neither), each with the `read` row under the publisher's labels, and `unclassified` as the default, which no row serves. Reads by class, posts by naming: posting needs a class the operator fills by id (`agent-notes`, say) with a `post` row of its own. The console offers the proposal when the package is added (**Start from the package's proposal**) and writes it into the agent's own `[object.classify]`; the agent never reads the proposal itself, and the org edits the result like any classifier.
 
 ## Example prompts
 
@@ -76,7 +82,7 @@ The manifest declares `[tool.resource.discover]`: `list` is the package's listin
 
 ## Migrating from the three packages
 
-1. Every agent that will hold the package runs hessra-agent 0.8.0 or later (0.10.0 for version 0.2.0); `tool:slack` is published and blessed.
+1. Every agent that will hold the package runs hessra-agent 0.8.0 or later (0.11.0 for version 0.3.0, which declares its listing and starter classes); `tool:slack` is published and blessed.
 2. On each agent or agent type: add `tool:slack` by class with the channel ids the `slack-read` and `slack-post` entries listed (the console's **Migrate to classes** on a pinned entry shows the classes those pins amount to). `list` keeps the publisher's labels.
 3. Remove `tool:slack-read`, `tool:slack-post` and `tool:slack-channels` from the roster; issue a config version; `hessra-agent update` on the machine.
 4. Later, the three packages are delisted from both channels and their specs and directories leave this repo.

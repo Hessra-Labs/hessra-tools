@@ -3,7 +3,7 @@
 # `[[tool.expose]]` below is one tool over one operation, and each operation
 # has exactly one `[[capability]]` row. Change the spec and re-run
 # `tool new --force` rather than editing the derived lines; `description`
-# wording and `version` are yours. Needs hessra-agent 0.10.0 or later.
+# wording and `version` are yours. Needs hessra-agent 0.11.0 or later.
 #
 # Ship it: `hessra-agent tool lint <dir>`, `hessra-agent tool pack <dir>`, then
 # `hessra-agent tool publish <pack> --registry <name>` from an operator session
@@ -15,7 +15,7 @@
 name = "slack"
 description = "A Slack workspace, through one bot token: the channels the agent's bot is a member of, recent messages from one channel, and posting to one channel, all by channel id (C...)."
 # Informational; bump it with each upload so operators can tell versions apart.
-version = "0.2.0"
+version = "0.3.0"
 type = "deno"
 entry = "tool.ts"
 object_id = "tool:slack"
@@ -43,6 +43,33 @@ member = { label = "channel", argument = "channel" }
 [tool.resource.discover]
 operation = "list"
 facts = ["is_private", "is_ext_shared", "is_shared", "is_general"]
+
+# Starter classes: a proposal. The console offers it when an operator adds
+# this package, and what they accept is written into their own
+# [object.classify] and class rows; the agent never reads this block.
+# Labels stay this manifest's rows; a class only says which operations it
+# gets rows for. A `when` rule delegates classification to whoever controls
+# the fact upstream; a `name_prefix` rule trusts everyone who can rename.
+[tool.resource.starter]
+default = "unclassified"
+
+[[tool.resource.starter.class]]
+name = "shared"
+description = "Channels shared beyond this workspace (Slack Connect included). Slack's own flag decides; whoever can share a channel decides its class."
+when = { is_shared = true }
+operations = ["read"]
+
+[[tool.resource.starter.class]]
+name = "private"
+description = "Private channels the bot was invited to, not shared outside the workspace."
+when = { is_private = true }
+operations = ["read"]
+
+[[tool.resource.starter.class]]
+name = "internal"
+description = "Public channels of this workspace."
+when = { is_private = false, is_shared = false }
+operations = ["read"]
 
 # What the process may reach. Everything not listed is denied.
 [tool.permissions]

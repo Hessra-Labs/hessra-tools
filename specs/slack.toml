@@ -15,6 +15,32 @@ member = { label = "channel", argument = "channel" }
 # Slack flags) for the operator's console; the model learns nothing from it.
 discover = { operation = "list", facts = ["is_private", "is_ext_shared", "is_shared", "is_general"] }
 
+# Starter classes: a proposal the console offers when an org adds the package.
+# Reads by class, posts by naming: every class gets the read row only, and a
+# channel in no class is denied. Posting needs a class the operator names by
+# id. Rules are read in order, first match wins; `shared` comes first because
+# a shared private channel is shared.
+[resource.starter]
+default = "unclassified"
+
+[[resource.starter.class]]
+name = "shared"
+description = "Channels shared beyond this workspace (Slack Connect included). Slack's own flag decides; whoever can share a channel decides its class."
+when = { is_shared = true }
+operations = ["read"]
+
+[[resource.starter.class]]
+name = "private"
+description = "Private channels the bot was invited to, not shared outside the workspace."
+when = { is_private = true }
+operations = ["read"]
+
+[[resource.starter.class]]
+name = "internal"
+description = "Public channels of this workspace."
+when = { is_shared = false, is_private = false }
+operations = ["read"]
+
 [[expose]]
 operation = "read"
 description = "Recent messages from one Slack channel the agent's bot is a member of, newest first, by channel id (C...). Returns author ids, timestamps and text; threads are not expanded."
