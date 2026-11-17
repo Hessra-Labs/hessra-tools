@@ -66,7 +66,28 @@ The manifest declares `[tool.resource.discover]`: `list` is the package's listin
 
 A class may be a table of channel ids, or a rule over the facts the listing reports (`[[object.classify.rule]] class = "shared", when = { is_shared = true }`), or a name prefix (`name_prefix = "vendor-"`). Table entries are read first, then rules top to bottom, then the default. A rule delegates classification: `is_shared` is set by whoever can share a channel, a name prefix by anyone who can rename one. A fact the listing did not report never matches, so a channel created since the last listing is listed in the call that first names it, and a rule may bound how old the facts it reads may be (`fresh = "2m"`, 1m to 24h): past the bound the agent lists again before deciding, and refuses the call (`denied:stale`) if it cannot. Put `fresh` on a rule that leads to a class with a `post` row; a read of a channel whose sharing changed in the last fifteen minutes still carries `untrusted_input`.
 
-The package proposes starter classes (`[tool.resource.starter]`, from `[resource.starter]` in the spec): `shared` (`is_shared = true`), then `private` (`is_private = true`), then `internal` (neither), each with the `read` row under the publisher's labels, and `unclassified` as the default, which no row serves. Reads by class, posts by naming: posting needs a class the operator fills by id (`agent-notes`, say) with a `post` row of its own. The console offers the proposal when the package is added (**Start from the package's proposal**) and writes it into the agent's own `[object.classify]`; the agent never reads the proposal itself, and the org edits the result like any classifier.
+The package proposes starter classes (`[tool.resource.starter]`, from `[resource.starter]` in the spec): `shared` (`is_shared = true`), then `private` (`is_private = true`), then `internal` (neither), each with the `read` row under the publisher's labels, and `unclassified` as the default, which no row serves. Reads by class, posts by naming: posting is a destination (below) or a class the operator fills by id with a `post` row of its own. The console offers the proposal in the class editor (**Start from the package's proposal**) and writes it into the agent's own `[object.classify]`; the agent never reads the proposal itself, and the org edits the result like any classifier.
+
+## Adding Slack, and destinations
+
+Adding the package from the console is construction only: the entry holds the `list` row and nothing about channels. The agent lists the channels the bot is in, the console shows them as unclassified, and nothing is read or posted until the operator constructs it: reads as classes (one click from the proposal), posts as destinations. A tool no row serves is not offered to the model at all, so after Add the model sees `slack_channels` alone.
+
+A destination is a bound tool: a row over a class of one, exposed under the org's own name and description with the channel argument removed and set by the agent (hessra-agent 0.12.0 and later):
+
+```toml
+[[object.classify.member]]
+class = "agent-out"
+ids = ["C0777NOTES"]
+
+[[object.capability]]
+resource = "slack:channel"
+operation = "post"
+class = "agent-out"
+precluding = ["untrusted_input", "provisional"]
+expose = { name = "post_agent_notes", description = "Leave a note for the ops team." }
+```
+
+The model sees `post_agent_notes(text, thread_ts?)` with exactly that description and nothing about the channel; every call goes to `C0777NOTES`, whatever the model sent. The row serves that tool alone, so `slack_post` is not offered unless another, unbound `post` row exists, and `slack_post` naming that channel is denied. The console's **Add a destination** on the entry writes the class of one and the row; the audit records the call under the bound name with `class_via = bound`.
 
 ## Example prompts
 
