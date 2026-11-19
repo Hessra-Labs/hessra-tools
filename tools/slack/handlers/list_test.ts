@@ -21,10 +21,15 @@ import { handler, type Member } from "./list.ts";
 
 const fixtures = new URL("../fixtures/list/", import.meta.url);
 
-/** The facts the manifest declares; the harness keeps exactly these. */
+/** The facts the manifest declares; the harness keeps at most these. */
 const FACTS = ["is_private", "is_ext_shared", "is_shared", "is_general"];
 
-/** The listing contract the harness reads: `members` of `{id, name, facts}`. */
+/**
+ * The listing contract the harness reads: `members` of `{id, name, facts}`,
+ * where `facts` holds only declared flags Slack stated, each a boolean. A
+ * flag Slack left out is absent, never `false`: an absent fact matches no
+ * rule, which is the safe answer.
+ */
 function assertListing(out: { count: number; members: Member[] }) {
   assert(Array.isArray(out.members), "a top-level members array");
   assertEquals(out.count, out.members.length);
@@ -32,9 +37,9 @@ function assertListing(out: { count: number; members: Member[] }) {
     assertMatch(m.id, SLACK_ID);
     assertEquals(typeof m.name, "string");
     const facts: Record<string, unknown> = { ...m.facts };
-    assertEquals(Object.keys(facts).sort(), [...FACTS].sort());
-    for (const f of FACTS) {
-      assertEquals(typeof facts[f], "boolean");
+    for (const [f, v] of Object.entries(facts)) {
+      assert(FACTS.includes(f), `undeclared fact ${f}`);
+      assertEquals(typeof v, "boolean", `${f} is a boolean, never filled in`);
     }
     assertEquals(typeof m.topic, "string");
     assertEquals(typeof m.purpose, "string");
@@ -46,6 +51,10 @@ Deno.test("slack_channels: basic case", async () => {
   const out = JSON.parse(await handler({}, ctx));
   assertListing(out);
   assert(out.count >= 1, "the bot is in no channel; invite it to one first");
+  // Slack states every flag for a channel object; all four are reported.
+  for (const m of out.members) {
+    assertEquals(Object.keys(m.facts).sort(), [...FACTS].sort());
+  }
   const names = out.members.map((c: Member) => c.name);
   assertEquals(names, [...names].sort((a, b) => a.localeCompare(b)));
 });
@@ -59,6 +68,22 @@ Deno.test("slack_channels: a bot in more channels than one page", async () => {
   assertEquals(
     out.members.map((c: Member) => c.name),
     ["engineering", "incidents", "ops-private", "support"],
+  );
+  // The fixture states every flag for `engineering` and only `is_private`
+  // for the rest: what Slack left out stays out.
+  const byName = Object.fromEntries(
+    out.members.map((c: Member) => [c.name, c.facts]),
+  );
+  assertEquals(byName.engineering, {
+    is_private: false,
+    is_ext_shared: true,
+    is_shared: true,
+    is_general: false,
+  });
+  assertEquals(Object.keys(byName.support), ["is_private"]);
+  assert(
+    !("is_shared" in byName["ops-private"]),
+    "an unstated flag is not reported as false",
   );
 });
 

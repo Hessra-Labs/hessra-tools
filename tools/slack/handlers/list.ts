@@ -13,8 +13,11 @@
 // manifest): the harness runs it itself and reads the result against the
 // listing contract, a top-level `members` array of `{id, name, facts}`,
 // keeping ids, names and the declared facts for the operator. The flags under
-// `facts` are Slack's own (is_private, is_ext_shared, is_shared, is_general);
-// topic and purpose are for the model only and are never kept by the harness.
+// `facts` are Slack's own (is_private, is_ext_shared, is_shared, is_general),
+// reported only when Slack stated them: a flag Slack left out is left out
+// here, never filled in, because an absent fact matches no rule while a
+// filled-in `false` would put the channel in whatever class `false` names.
+// Topic and purpose are for the model only and are never kept by the harness.
 
 import type { ToolContext } from "jsr:@hessra/tool@^0.4.0";
 import { slackCall } from "./lib.ts";
@@ -38,12 +41,29 @@ interface Channel {
   purpose?: { value?: string };
 }
 
-/** The declared facts of the listing, as the manifest names them. */
+/** The declared facts of the listing, as the manifest names them; each present only when Slack stated it. */
 export interface Facts {
-  is_private: boolean;
-  is_ext_shared: boolean;
-  is_shared: boolean;
-  is_general: boolean;
+  is_private?: boolean;
+  is_ext_shared?: boolean;
+  is_shared?: boolean;
+  is_general?: boolean;
+}
+
+const FLAGS = [
+  "is_private",
+  "is_ext_shared",
+  "is_shared",
+  "is_general",
+] as const;
+
+/** The flags Slack stated for this channel, and only those. */
+function factsOf(c: Channel): Facts {
+  const facts: Facts = {};
+  for (const f of FLAGS) {
+    const v = c[f];
+    if (typeof v === "boolean") facts[f] = v;
+  }
+  return facts;
 }
 
 /** One member of the listing contract, with the model's extra fields. */
@@ -85,12 +105,7 @@ export async function handler(_args: Args, ctx: ToolContext): Promise<string> {
     .map((c) => ({
       id: c.id,
       name: c.name,
-      facts: {
-        is_private: c.is_private ?? false,
-        is_ext_shared: c.is_ext_shared ?? false,
-        is_shared: c.is_shared ?? false,
-        is_general: c.is_general ?? false,
-      },
+      facts: factsOf(c),
       topic: c.topic?.value ?? "",
       purpose: c.purpose?.value ?? "",
     }))
