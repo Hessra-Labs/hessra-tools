@@ -12,7 +12,7 @@
 name = "hn_top"
 description = "The current top stories on Hacker News: id, title, url, score, author, comment count and time."
 # Informational; bump it with each upload so operators can tell versions apart.
-version = "0.1.0"
+version = "0.1.1"
 type = "deno"
 entry = "tool.ts"
 object_id = "tool:hn-top"

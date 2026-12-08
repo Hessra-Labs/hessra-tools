@@ -23,7 +23,7 @@ list:
 new slug:
     {{hessra_agent}} tool new --spec specs/{{slug}}.toml --out tools
 
-# Re-derive after a spec change; handler.ts is kept. Check the diff of handler_test.ts: an older agent re-derives it.
+# Re-derive after a spec change; the handlers, their tests and the manifest's version are kept (hessra-agent 0.18.0 and earlier reset the version; check the diff).
 regen slug:
     {{hessra_agent}} tool new --spec specs/{{slug}}.toml --out tools --force
     @git diff --stat -- tools/{{slug}}/handler_test.ts || true
@@ -85,6 +85,10 @@ fmt:
 fmt-check:
     deno fmt --check tools/*/handler.ts tools/*/handler_test.ts tools/*/handlers/*.ts
 
+# deno lint over the hand-written files and their tests.
+deno-lint:
+    deno lint tools
+
 # The word "grant" is banned (see the Hessra vocabulary); no emojis in docs.
 vocabulary:
     @! grep -rniE '\bgrant' README.md CONTRIBUTING.md docs specs tools --include='*.md' --include='*.toml' --include='*.ts' || (echo "vocabulary: 'grant' is banned; use capability / issue / adopt / authorize" && exit 1)
@@ -95,7 +99,7 @@ sync-docs:
     {{hessra_agent}} docs --out docs/guide
 
 # Everything CI runs.
-check: lint fmt-check test vocabulary
+check: lint fmt-check deno-lint test vocabulary
 
 # Build dist/<slug>.package.tar.gz (manifest.toml, tool.ts, handler.ts only).
 pack slug:

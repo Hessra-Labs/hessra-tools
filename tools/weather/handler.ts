@@ -1,14 +1,21 @@
-// weather -- the handler. The only hand-written file in this package.
+// weather: current conditions and a short daily forecast for one point, from
+// Open-Meteo.
 //
-// Author contract: web-standard APIs and the SDK only. No `Deno.*`, no `npm:`;
-// read adopted environment through `ctx.env`, fetch through `ctx.fetch` or
-// `fetchJson` so the test can replay a recorded response. `hessra-agent tool
-// lint` enforces this. Treat `args` as untrusted; validate what you use.
+// Exposure: neutral. The response is numbers, codes and timestamps, with no
+// text a person wrote, so using this tool marks the session with nothing and
+// a sink (writing a file, posting a message) can still follow it.
 //
-// Open-Meteo forecast for one point. No geocoding: that is a second host,
-// and the manifest pins exactly one. The model supplies coordinates.
+// One host: there is no place-name input because geocoding is a second host,
+// and a tool reaches exactly the one its manifest names. The model supplies
+// coordinates.
+//
+// This is the one hand-written file in the package; manifest.toml and tool.ts
+// are derived from SPEC.toml. Author contract (`hessra-agent tool lint`
+// enforces it): web-standard APIs and the SDK only, no `Deno.*`, no `npm:`,
+// and every request through `ctx.fetch` or `fetchJson` so the test can replay
+// a recorded response.
 
-import { fetchJson, type ToolContext } from "jsr:@hessra/tool@^0.2.0";
+import { fetchJson, type ToolContext } from "jsr:@hessra/tool@^0.4.0";
 
 export interface Args {
   /** Decimal degrees, -90 to 90 */
@@ -23,6 +30,7 @@ const UPSTREAM = "api.open-meteo.com";
 const USER_AGENT =
   "hessra-tools/0.1 (https://github.com/Hessra-Labs/hessra-tools)";
 
+/** The fields of Open-Meteo's forecast response this tool reads. */
 interface Forecast {
   latitude: number;
   longitude: number;
@@ -42,6 +50,7 @@ interface Forecast {
   };
 }
 
+/** `args` come from the model: check each value before it reaches a URL. */
 function finiteIn(
   value: unknown,
   min: number,
@@ -57,12 +66,54 @@ function finiteIn(
   return value;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isListOf(value: unknown, type: "string" | "number"): boolean {
+  return Array.isArray(value) && value.every((v) => typeof v === type);
+}
+
+/**
+ * The response is as untrusted as the arguments: confirm the shape this tool
+ * reads before reading it, so a changed or broken upstream is one clear error
+ * and never a half-built answer.
+ */
+function asForecast(data: unknown): Forecast {
+  const bad = () => new Error("Open-Meteo returned an unexpected response");
+  if (!isRecord(data) || !isRecord(data.current) || !isRecord(data.daily)) {
+    throw bad();
+  }
+  const { current, daily } = data;
+  const days = Array.isArray(daily.time) ? daily.time.length : -1;
+  const sameLength = (v: unknown) => Array.isArray(v) && v.length === days;
+  if (
+    typeof data.latitude !== "number" || typeof data.longitude !== "number" ||
+    typeof data.timezone !== "string" ||
+    typeof current.time !== "string" ||
+    typeof current.temperature_2m !== "number" ||
+    typeof current.weather_code !== "number" ||
+    typeof current.wind_speed_10m !== "number" ||
+    !isListOf(daily.time, "string") ||
+    !isListOf(daily.temperature_2m_max, "number") ||
+    !isListOf(daily.temperature_2m_min, "number") ||
+    !isListOf(daily.precipitation_sum, "number") ||
+    !isListOf(daily.weather_code, "number") ||
+    !sameLength(daily.temperature_2m_max) ||
+    !sameLength(daily.temperature_2m_min) ||
+    !sameLength(daily.precipitation_sum) || !sameLength(daily.weather_code)
+  ) {
+    throw bad();
+  }
+  return data as unknown as Forecast;
+}
+
 export async function handler(args: Args, ctx: ToolContext): Promise<string> {
   const latitude = finiteIn(args.latitude, -90, 90, "latitude");
   const longitude = finiteIn(args.longitude, -180, 180, "longitude");
   const days = args.days === undefined
     ? 3
-    : Math.min(7, Math.max(1, Math.trunc(finiteIn(args.days, 1, 7, "days"))));
+    : Math.trunc(finiteIn(args.days, 1, 7, "days"));
 
   const url = new URL(`https://${UPSTREAM}/v1/forecast`);
   url.searchParams.set("latitude", String(latitude));
@@ -75,10 +126,13 @@ export async function handler(args: Args, ctx: ToolContext): Promise<string> {
   url.searchParams.set("forecast_days", String(days));
   url.searchParams.set("timezone", "auto");
 
-  const data = await fetchJson<Forecast>(ctx, url, {
-    headers: { Accept: "application/json", "User-Agent": USER_AGENT },
-  });
+  const data = asForecast(
+    await fetchJson<unknown>(ctx, url, {
+      headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+    }),
+  );
 
+  // Name the units in the keys: the model reads this, not Open-Meteo's docs.
   const daily = data.daily.time.map((date, i) => ({
     date,
     temperature_max_c: data.daily.temperature_2m_max[i],

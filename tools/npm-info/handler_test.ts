@@ -12,7 +12,7 @@
 // re-recording.
 
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1.0.0";
-import type { ToolContext } from "jsr:@hessra/tool@^0.2.0";
+import type { ToolContext } from "jsr:@hessra/tool@^0.4.0";
 import { handler } from "./handler.ts";
 
 const fixtures = new URL("./fixtures/", import.meta.url);
@@ -33,15 +33,20 @@ async function loadFixture(name: string): Promise<Exchange[]> {
   return JSON.parse(text) as Exchange[];
 }
 
+// Pages of one method share one URL (the query string is stripped), so replay
+// consumes matching exchanges in recorded order instead of returning the first
+// every time.
 function replayFetch(exchanges: Exchange[]): typeof fetch {
+  const pending = [...exchanges];
   return (input, init) => {
     const method = init?.method ?? "GET";
     const url = stripQuery(
       String(input instanceof Request ? input.url : input),
     );
-    const hit = exchanges.find((e) =>
+    const at = pending.findIndex((e) =>
       e.request.method === method && e.request.url === url
     );
+    const hit = at === -1 ? undefined : pending.splice(at, 1)[0];
     if (!hit) {
       throw new Error(`no recorded response for ${method} ${url}`);
     }
@@ -89,6 +94,21 @@ async function context(name: string): Promise<ToolContext> {
   };
 }
 
+/** A context whose upstream answers every request with `body`, for the cases no recording covers. */
+function answering(body: unknown): ToolContext {
+  return {
+    token: "",
+    env: () => undefined,
+    fetch: () =>
+      Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+  };
+}
+
 Deno.test("npm_info: basic case", async () => {
   const ctx = await context("basic");
   const out = JSON.parse(await handler({ name: "@hessra/hessra-sdk" }, ctx));
@@ -103,5 +123,40 @@ Deno.test("npm_info: missing", async () => {
     () => handler({ name: "@hessra/does-not-exist-zz" }, ctx),
     Error,
     "404",
+  );
+});
+
+Deno.test("npm_info: a response that is not a package document is refused", async () => {
+  await assertRejects(
+    () => handler({ name: "lodash" }, answering({ versions: {} })),
+    Error,
+    "unexpected response",
+  );
+});
+
+Deno.test("npm_info: a version that is not published is named", async () => {
+  const doc = {
+    name: "lodash",
+    "dist-tags": { latest: "1.0.0" },
+    versions: {},
+  };
+  await assertRejects(
+    () => handler({ name: "lodash", version: "9.9.9" }, answering(doc)),
+    Error,
+    "version 9.9.9 is not published",
+  );
+  // A key every object inherits is not a published version.
+  await assertRejects(
+    () => handler({ name: "lodash", version: "constructor" }, answering(doc)),
+    Error,
+    "is not published",
+  );
+});
+
+Deno.test("npm_info: a name that is not a package name is refused before any request", async () => {
+  await assertRejects(
+    () => handler({ name: "../etc/passwd" }, answering({})),
+    Error,
+    "npm package name",
   );
 });

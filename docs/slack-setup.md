@@ -1,6 +1,6 @@
 # Slack: bring your own app
 
-The Slack package (`tool:slack`, exposing `slack_channels`, `slack_read` and `slack_post`; see [slack.md](slack.md)) uses one credential, a bot token from a Slack app that you create in your own workspace. Hessra publishes the app manifest; the app, its scopes and its token stay on your side. Hessra holds nothing. The three earlier single-tool packages take the same token.
+The Slack package (`tool:slack`, exposing `slack_channels`, `slack_read` and `slack_post`; see [slack.md](slack.md)) uses one credential, a bot token from a Slack app that you create in your own workspace. Hessra publishes the app manifest; the app, its scopes and its token stay on your side. Hessra holds nothing.
 
 ## 1. Create the app from the manifest
 

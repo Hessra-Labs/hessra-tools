@@ -8,7 +8,7 @@
 // handler only. Not shipped: *_test.ts and fixtures/ stay out of the pack.
 
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1.0.0";
-import type { ToolContext } from "jsr:@hessra/tool@^0.2.0";
+import type { ToolContext } from "jsr:@hessra/tool@^0.4.0";
 import { handler } from "./handler.ts";
 
 const fixtures = new URL("./fixtures/", import.meta.url);
@@ -29,15 +29,20 @@ async function loadFixture(name: string): Promise<Exchange[]> {
   return JSON.parse(text) as Exchange[];
 }
 
+// Pages of one method share one URL (the query string is stripped), so replay
+// consumes matching exchanges in recorded order instead of returning the first
+// every time.
 function replayFetch(exchanges: Exchange[]): typeof fetch {
+  const pending = [...exchanges];
   return (input, init) => {
     const method = init?.method ?? "GET";
     const url = stripQuery(
       String(input instanceof Request ? input.url : input),
     );
-    const hit = exchanges.find((e) =>
+    const at = pending.findIndex((e) =>
       e.request.method === method && e.request.url === url
     );
+    const hit = at === -1 ? undefined : pending.splice(at, 1)[0];
     if (!hit) {
       throw new Error(`no recorded response for ${method} ${url}`);
     }
@@ -85,6 +90,21 @@ async function context(name: string): Promise<ToolContext> {
   };
 }
 
+/** A context whose upstream answers every request with `body`, for the cases no recording covers. */
+function answering(body: unknown): ToolContext {
+  return {
+    token: "",
+    env: () => undefined,
+    fetch: () =>
+      Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+  };
+}
+
 Deno.test("weather: basic case", async () => {
   const ctx = await context("basic");
   const out = JSON.parse(
@@ -104,5 +124,37 @@ Deno.test("weather: out-of-range coordinates are refused before any request", as
     () => handler({ latitude: 95, longitude: 0 }, ctx),
     Error,
     "latitude",
+  );
+});
+
+Deno.test("weather: a response without the expected fields is refused", async () => {
+  await assertRejects(
+    () => handler({ latitude: 52.52, longitude: 13.41 }, answering({})),
+    Error,
+    "unexpected response",
+  );
+  // Daily columns of different lengths would build rows with holes.
+  const uneven = {
+    latitude: 52.52,
+    longitude: 13.41,
+    timezone: "Europe/Berlin",
+    current: {
+      time: "2026-10-21T12:00",
+      temperature_2m: 11.3,
+      weather_code: 3,
+      wind_speed_10m: 9.4,
+    },
+    daily: {
+      time: ["2026-10-21", "2026-10-22"],
+      temperature_2m_max: [13.1],
+      temperature_2m_min: [7.2, 6.9],
+      precipitation_sum: [0, 0],
+      weather_code: [3, 3],
+    },
+  };
+  await assertRejects(
+    () => handler({ latitude: 52.52, longitude: 13.41 }, answering(uneven)),
+    Error,
+    "unexpected response",
   );
 });

@@ -15,7 +15,7 @@
 name = "slack"
 description = "A Slack workspace, through one bot token: the channels the agent's bot is a member of, recent messages from one channel, and posting to one channel, all by channel id (C...)."
 # Informational; bump it with each upload so operators can tell versions apart.
-version = "0.3.1"
+version = "0.3.2"
 type = "deno"
 entry = "tool.ts"
 object_id = "tool:slack"

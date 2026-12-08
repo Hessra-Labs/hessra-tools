@@ -12,7 +12,7 @@
 name = "wiki_summary"
 description = "The summary of one English Wikipedia article by title: description, extract and URL."
 # Informational; bump it with each upload so operators can tell versions apart.
-version = "0.1.0"
+version = "0.1.1"
 type = "deno"
 entry = "tool.ts"
 object_id = "tool:wiki-summary"

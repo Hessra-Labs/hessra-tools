@@ -96,8 +96,16 @@ export async function handler(_args: Args, ctx: ToolContext): Promise<string> {
     const data = await slackCall<ChannelList>(ctx, "users.conversations", {
       query,
     });
-    channels.push(...(data.channels ?? []));
-    cursor = data.response_metadata?.next_cursor ?? "";
+    // An entry without an id and a name cannot be a member of the listing:
+    // the id is what a roster classes and what later calls name.
+    const pageChannels = Array.isArray(data.channels) ? data.channels : [];
+    channels.push(
+      ...pageChannels.filter((c) =>
+        typeof c?.id === "string" && typeof c?.name === "string"
+      ),
+    );
+    const next = data.response_metadata?.next_cursor;
+    cursor = typeof next === "string" ? next : "";
     if (!cursor) break;
   }
   const members: Member[] = channels
@@ -106,8 +114,8 @@ export async function handler(_args: Args, ctx: ToolContext): Promise<string> {
       id: c.id,
       name: c.name,
       facts: factsOf(c),
-      topic: c.topic?.value ?? "",
-      purpose: c.purpose?.value ?? "",
+      topic: typeof c.topic?.value === "string" ? c.topic.value : "",
+      purpose: typeof c.purpose?.value === "string" ? c.purpose.value : "",
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return JSON.stringify({ count: members.length, members }, null, 2);

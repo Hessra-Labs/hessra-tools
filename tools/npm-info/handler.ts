@@ -1,11 +1,17 @@
-// npm_info -- the handler. The only hand-written file in this package.
+// npm_info: metadata for one npm package, latest or a named version.
 //
-// Author contract: web-standard APIs and the SDK only. No `Deno.*`, no `npm:`;
-// read adopted environment through `ctx.env`, fetch through `ctx.fetch` or
-// `fetchJson` so the test can replay a recorded response. `hessra-agent tool
-// lint` enforces this. Treat `args` as untrusted; validate what you use.
+// Exposure: source. A package's description, homepage and repository are
+// whatever its publisher typed, so using this tool marks the session
+// `untrusted_input`, and a sink precluded by that label is refused for the
+// rest of the session.
+//
+// This is the one hand-written file in the package; manifest.toml and tool.ts
+// are derived from SPEC.toml. Author contract (`hessra-agent tool lint`
+// enforces it): web-standard APIs and the SDK only, no `Deno.*`, no `npm:`,
+// and every request through `ctx.fetch` or `fetchJson` so the test can replay
+// a recorded response.
 
-import { fetchJson, type ToolContext } from "jsr:@hessra/tool@^0.2.0";
+import { fetchJson, type ToolContext } from "jsr:@hessra/tool@^0.4.0";
 
 export interface Args {
   /** Package name, scoped names allowed (@scope/name) */
@@ -17,27 +23,28 @@ export interface Args {
 const UPSTREAM = "registry.npmjs.org";
 const USER_AGENT =
   "hessra-tools/0.1 (https://github.com/Hessra-Labs/hessra-tools)";
+/** npm's own rule for a package name, so the argument is safe in a path. */
 const NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
 
-interface Packument {
-  name: string;
-  description?: string;
-  license?: string;
-  homepage?: string;
-  repository?: { url?: string } | string;
-  "dist-tags"?: Record<string, string>;
-  time?: Record<string, string>;
-  maintainers?: unknown[];
-  versions?: Record<string, {
-    description?: string;
-    license?: string;
-    homepage?: string;
-    repository?: { url?: string } | string;
-  }>;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function repositoryUrl(r: Packument["repository"]): string | undefined {
-  return typeof r === "string" ? r : r?.url;
+const text = (v: unknown) => (typeof v === "string" ? v : undefined);
+
+/** `repository` is a URL string or `{ url }`, depending on the package. */
+function repositoryUrl(r: unknown): string | undefined {
+  return typeof r === "string" ? r : isRecord(r) ? text(r.url) : undefined;
+}
+
+/** A map whose values are all strings (`dist-tags`, `time`); others dropped. */
+function stringMap(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter((e): e is [string, string] =>
+      typeof e[1] === "string"
+    ),
+  );
 }
 
 export async function handler(args: Args, ctx: ToolContext): Promise<string> {
@@ -53,31 +60,40 @@ export async function handler(args: Args, ctx: ToolContext): Promise<string> {
   const path = args.name.replace("/", "%2F");
   const url = new URL(`https://${UPSTREAM}/${path}`);
 
-  const doc = await fetchJson<Packument>(ctx, url, {
+  const doc = await fetchJson<unknown>(ctx, url, {
     headers: { Accept: "application/json", "User-Agent": USER_AGENT },
   });
+  const name = isRecord(doc) ? text(doc.name) : undefined;
+  if (!isRecord(doc) || name === undefined) {
+    throw new Error("npm returned an unexpected response");
+  }
 
-  const tags = doc["dist-tags"] ?? {};
+  const tags = stringMap(doc["dist-tags"]);
+  const times = stringMap(doc.time);
   const version = args.version ?? tags.latest;
-  if (!version) throw new Error(`${doc.name} has no latest version`);
-  const v = doc.versions?.[version];
-  if (!v) {
-    throw new Error(`version ${version} is not published for ${doc.name}`);
+  if (!version) throw new Error(`${name} has no latest version`);
+  // The version is only ever a key into the document already fetched, never
+  // part of a request, so any string is safe to look up.
+  const versions = isRecord(doc.versions) ? doc.versions : {};
+  const v = Object.hasOwn(versions, version) ? versions[version] : undefined;
+  if (!isRecord(v)) {
+    throw new Error(`version ${version} is not published for ${name}`);
   }
 
   return JSON.stringify(
     {
-      name: doc.name,
-      description: v.description ?? doc.description ?? "",
+      name,
+      description: text(v.description) ?? text(doc.description) ?? "",
       version,
-      license: v.license ?? doc.license ?? null,
-      homepage: v.homepage ?? doc.homepage ?? null,
+      license: text(v.license) ?? text(doc.license) ?? null,
+      homepage: text(v.homepage) ?? text(doc.homepage) ?? null,
       repository: repositoryUrl(v.repository) ??
         repositoryUrl(doc.repository) ?? null,
       dist_tags: tags,
-      published: doc.time?.[version] ?? null,
-      modified: doc.time?.modified ?? null,
-      maintainers: doc.maintainers?.length ?? 0,
+      published: times[version] ?? null,
+      modified: times.modified ?? null,
+      // A count, not the list: maintainer names and emails stay upstream.
+      maintainers: Array.isArray(doc.maintainers) ? doc.maintainers.length : 0,
     },
     null,
     2,

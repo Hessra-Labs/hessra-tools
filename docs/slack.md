@@ -1,6 +1,6 @@
 # slack
 
-A Slack workspace as one package: the channels the agent's bot is a member of (`slack_channels`), recent messages from one channel (`slack_read`) and posting to one channel (`slack_post`), through one bot token. Object id `tool:slack`; it needs hessra-agent 0.8.0 or later, and 0.10.0 from version 0.2.0, which declares its listing (see [Discovery](#discovery)). The three earlier packages (`slack-channels`, `slack-read`, `slack-post`) are the same handlers as three roster entries; they stay listed as the one-class examples until orgs have migrated, and [how to migrate](#migrating-from-the-three-packages) is below.
+A Slack workspace as one package: the channels the agent's bot is a member of (`slack_channels`), recent messages from one channel (`slack_read`) and posting to one channel (`slack_post`), through one bot token. Object id `tool:slack`; it needs hessra-agent 0.8.0 or later, and 0.10.0 from version 0.2.0, which declares its listing (see [Discovery](#discovery)).
 
 ## The exposed tools
 
@@ -100,13 +100,6 @@ The model sees `post_agent_notes(text, thread_ts?)` with exactly that descriptio
 ## Credentials
 
 `SLACK_BOT_TOKEN`, a bot token from an app you create from [the manifest](slack-app-manifest.json): `hessra-agent secret set SLACK_BOT_TOKEN`. One credential for the whole package.
-
-## Migrating from the three packages
-
-1. Every agent that will hold the package runs hessra-agent 0.8.0 or later (0.11.0 for version 0.3.0 and later, which declare the listing and starter classes); `tool:slack` is published and blessed.
-2. On each agent or agent type: add `tool:slack` by class with the channel ids the `slack-read` and `slack-post` entries listed (the console's **Migrate to classes** on a pinned entry shows the classes those pins amount to). `list` keeps the publisher's labels.
-3. Remove `tool:slack-read`, `tool:slack-post` and `tool:slack-channels` from the roster; issue a config version; `hessra-agent update` on the machine.
-4. Later, the three packages are delisted from both channels and their specs and directories leave this repo.
 
 ## What the package does not do
 

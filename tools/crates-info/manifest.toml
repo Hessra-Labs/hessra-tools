@@ -12,7 +12,7 @@
 name = "crates_info"
 description = "Metadata for one crate on crates.io: newest version, license, downloads, links, keywords and categories."
 # Informational; bump it with each upload so operators can tell versions apart.
-version = "0.1.0"
+version = "0.1.1"
 type = "deno"
 entry = "tool.ts"
 object_id = "tool:crates-info"

@@ -26,7 +26,7 @@ There is no place-name input. Geocoding is a second host, and a tool reaches exa
 
 ## Exposure
 
-`neutral`. The output is machine data, not text authored by a person, so it confers no label on the session. A prompt such as "what is the weather at 52.52, 13.41, then save it to notes.txt" runs end to end. This is the one tool in the first batch that a sink can follow.
+`neutral`. The output is machine data, not text authored by a person, so it confers no label on the session. A prompt such as "what is the weather at 52.52, 13.41, then save it to notes.txt" runs end to end. Of the tools here it is the one a sink can follow.
 
 ## Example prompt
 

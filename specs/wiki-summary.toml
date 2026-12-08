@@ -2,6 +2,8 @@
 slug = "wiki-summary"
 description = "The summary of one English Wikipedia article by title: description, extract and URL."
 upstream = "en.wikipedia.org"
+# source: anyone can edit an article, so its text is written outside the
+# deployment and a call confers untrusted_input on the session.
 exposure = "source"
 
 [input]

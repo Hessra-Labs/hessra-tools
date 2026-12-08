@@ -1,4 +1,0 @@
-# Left out of the pack by `hessra-agent tool pack`, on top of the defaults
-# (*_test.ts, GAP.md, BRIEF.md, node_modules/, .git/ and this file).
-fixtures/
-SPEC.toml

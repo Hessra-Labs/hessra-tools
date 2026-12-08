@@ -52,8 +52,8 @@ export async function handler(args: Args, ctx: ToolContext): Promise<string> {
   return JSON.stringify(
     {
       posted: true,
-      channel: data.channel ?? channel,
-      ts: data.ts ?? null,
+      channel: typeof data.channel === "string" ? data.channel : channel,
+      ts: typeof data.ts === "string" ? data.ts : null,
     },
     null,
     2,

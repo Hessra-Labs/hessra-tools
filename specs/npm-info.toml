@@ -2,6 +2,8 @@
 slug = "npm-info"
 description = "Metadata for one npm package: latest version, license, links, dist-tags and last modified time."
 upstream = "registry.npmjs.org"
+# source: a description, homepage and repository are whatever the publisher
+# typed, so a call confers untrusted_input on the session.
 exposure = "source"
 
 [input]

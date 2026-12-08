@@ -53,15 +53,16 @@ export async function handler(args: Args, ctx: ToolContext): Promise<string> {
     query: { channel, limit: String(limit) },
     about: channel,
   });
-  const messages = (data.messages ?? [])
-    .filter((m) => m.type === "message")
+  // A message without a string `ts` cannot be cited or replied under; skip it.
+  const messages = (Array.isArray(data.messages) ? data.messages : [])
+    .filter((m) => m?.type === "message" && typeof m.ts === "string")
     .map((m) => ({
       ts: m.ts,
       time: isoOf(m.ts),
       user: m.user ?? null,
       bot_id: m.bot_id ?? null,
       subtype: m.subtype ?? null,
-      text: m.text ?? "",
+      text: typeof m.text === "string" ? m.text : "",
       thread_ts: m.thread_ts ?? null,
       replies: m.reply_count ?? 0,
     }));
@@ -69,7 +70,7 @@ export async function handler(args: Args, ctx: ToolContext): Promise<string> {
     {
       channel,
       count: messages.length,
-      has_more: data.has_more ?? false,
+      has_more: data.has_more === true,
       messages,
     },
     null,

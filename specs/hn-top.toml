@@ -2,6 +2,8 @@
 slug = "hn-top"
 description = "The current top stories on Hacker News: id, title, url, score, author, comment count and time."
 upstream = "hacker-news.firebaseio.com"
+# source: titles, links and usernames are written by people outside the
+# deployment, so a call confers untrusted_input on the session.
 exposure = "source"
 
 [input]

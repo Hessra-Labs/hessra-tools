@@ -2,6 +2,8 @@
 slug = "weather"
 description = "Current conditions and a short daily forecast for a latitude and longitude, from Open-Meteo. Supply coordinates; this tool does no geocoding."
 upstream = "api.open-meteo.com"
+# neutral: numbers, codes and timestamps, nothing a person wrote. A sink can
+# still follow it in the same session.
 exposure = "neutral"
 
 [input]

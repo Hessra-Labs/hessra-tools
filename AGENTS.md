@@ -30,6 +30,7 @@ over guessing: every grammar is closed and an unknown key is refused.
 |---|---|
 | One read-only call returning machine data | `specs/weather.toml`, `tools/weather/` |
 | One call returning text written by other people | `specs/wiki-summary.toml`, `tools/wiki-summary/` |
+| A call whose argument becomes part of the URL path | `specs/crates-info.toml`, `tools/crates-info/` |
 | A tool that needs a credential, or acts on one of many things (a channel, a repository), or has several operations | `specs/slack.toml`, `tools/slack/` |
 
 ## The loop
@@ -39,14 +40,14 @@ $EDITOR specs/<slug>.toml     # the source of truth
 just new <slug>               # derive tools/<slug>/
 $EDITOR tools/<slug>/handler.ts
 just record <slug>            # one real upstream call, written to fixtures/
-just check                    # lint, format check, offline replay, vocabulary
+just check                    # lint, format check, deno lint, offline replay, vocabulary
 ```
 
 After a spec change: `just regen <slug>` (keeps `handler.ts`).
 
 Copy an example's spec and handler, not its `tool.ts` or test scaffolding:
-always derive those with `just new`, because the installed `hessra-agent`
-may generate a newer form than the one an older example was derived with.
+always derive those with `just new`, so they match the `hessra-agent` you
+have installed.
 
 ## Rules that are easy to get wrong
 
@@ -61,7 +62,9 @@ may generate a newer form than the one an older example was derived with.
 - Handlers use web-standard APIs and `jsr:@hessra/tool` only: no `Deno.*`, no
   `npm:` imports. Read the credential with `ctx.env`, fetch with `ctx.fetch`
   or `fetchJson`.
-- Validate every value from `args` before the first request.
+- Validate every value from `args` before the first request, and check the
+  fields of the response you read before you read them. Return only those
+  fields, never the upstream body whole.
 - Read a recorded fixture before committing it: nothing private, nothing
   larger than it needs to be.
 - Do not publish or bless. `just publish` and `just bless` are a person's

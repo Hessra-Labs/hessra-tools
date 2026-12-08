@@ -67,10 +67,14 @@ export async function slackCall<T extends SlackReply>(
     init.body = JSON.stringify(opts.body);
   }
   const data = await fetchJson<T>(ctx, url, init);
-  if (!data.ok) {
+  // Every Web API reply is an object with `ok`; anything else is not Slack.
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new Error(`Slack returned an unexpected response to ${method}`);
+  }
+  if (data.ok !== true) {
     throw new Error(
       `Slack refused ${method}${opts.about ? ` for ${opts.about}` : ""}: ${
-        data.error ?? "unknown error"
+        typeof data.error === "string" ? data.error : "unknown error"
       }` +
         (data.error === "not_in_channel"
           ? " (invite the bot to the channel)"
