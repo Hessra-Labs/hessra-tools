@@ -6,6 +6,10 @@
 //
 // Verification is the SDK's job and is tested there; this exercises the
 // handler only. Not shipped: *_test.ts and fixtures/ stay out of the pack.
+//
+// fixtures/basic.json is a recording with one hand edit: maintainer email
+// addresses are replaced with maintainer@example.com. Do the same after
+// re-recording.
 
 import { assert, assertEquals, assertRejects } from "jsr:@std/assert@^1.0.0";
 import type { ToolContext } from "jsr:@hessra/tool@^0.2.0";

@@ -1,3 +1,6 @@
 dist/
 *.package.tar.gz
 .DS_Store
+# Left by running a tool in a local agent from this folder
+.hessra/
+.deno-cached

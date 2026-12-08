@@ -3,8 +3,13 @@
 
 hessra_agent := env_var_or_default("HESSRA_AGENT", "hessra-agent")
 authority := env_var_or_default("HESSRA_AUTHORITY", "https://control.hessra.net")
-# A local checkout of agents/hessra-agent/sdk/typescript: when set, tests run
-# against it through an import map instead of the published @hessra/tool.
+# The org and registry the publish recipes use. This repo publishes to
+# hessra/hessra; a fork sets both to its own (`hessra-agent registry list`).
+registry_org := env_var_or_default("HESSRA_REGISTRY_ORG", "hessra")
+registry := env_var_or_default("HESSRA_REGISTRY", "hessra")
+# Optional, for SDK development only: a local checkout of the @hessra/tool
+# source. When set, tests run against it through an import map instead of the
+# published jsr:@hessra/tool. Leave it unset otherwise.
 hessra_sdk := env_var_or_default("HESSRA_SDK", "")
 
 default:
@@ -84,6 +89,11 @@ fmt-check:
 vocabulary:
     @! grep -rniE '\bgrant' README.md CONTRIBUTING.md docs specs tools --include='*.md' --include='*.toml' --include='*.ts' || (echo "vocabulary: 'grant' is banned; use capability / issue / adopt / authorize" && exit 1)
 
+# Refresh docs/guide/ from the installed hessra-agent (`hessra-agent docs`), so
+# the copy on GitHub matches the current release. Generated: do not edit there.
+sync-docs:
+    {{hessra_agent}} docs --out docs/guide
+
 # Everything CI runs.
 check: lint fmt-check test vocabulary
 
@@ -92,25 +102,25 @@ pack slug:
     mkdir -p dist
     {{hessra_agent}} tool pack tools/{{slug}} --out dist/
 
-# Sign in as an operator of the hessra org (an email code). The session lives under $HOME/.hessra for seven days; run once, then publish and bless.
+# Sign in as an operator of your org (an email code). The session lives under $HOME/.hessra for seven days; run once, then publish and bless.
 login:
     {{hessra_agent}} operator login {{authority}}
 
-# Publish the pack to hessra/hessra provisional; the manifest head is printed before the upload. Needs `just login`.
+# Publish the pack to the registry's provisional channel; the manifest head is printed before the upload. Needs `just login`.
 publish slug: (pack slug)
-    {{hessra_agent}} tool publish dist/{{slug}}.package.tar.gz --registry hessra
-    @echo "provisional: {{authority}}/r/hessra/hessra/provisional/{{slug}}.package.tar.gz"
+    {{hessra_agent}} tool publish dist/{{slug}}.package.tar.gz --registry {{registry}}
+    @echo "provisional: {{authority}}/r/{{registry_org}}/{{registry}}/provisional/{{slug}}.package.tar.gz"
 
 # Promote provisional to blessed, with the side-by-side review. A reviewer's session, not the author's.
 bless slug:
-    {{hessra_agent}} tool bless {{slug}} --registry hessra
-    @echo "blessed: {{authority}}/r/hessra/hessra/blessed/{{slug}}.package.tar.gz"
+    {{hessra_agent}} tool bless {{slug}} --registry {{registry}}
+    @echo "blessed: {{authority}}/r/{{registry_org}}/{{registry}}/blessed/{{slug}}.package.tar.gz"
 
 # Fetch what the registry serves and check it: the tarball against the cap file's package_sha256, and the manifest.toml inside it against tools/<slug>/manifest.toml.
 verify-published slug channel="provisional":
     #!/usr/bin/env bash
     set -euo pipefail
-    url="{{authority}}/r/hessra/hessra/{{channel}}/{{slug}}.package"
+    url="{{authority}}/r/{{registry_org}}/{{registry}}/{{channel}}/{{slug}}.package"
     tgz="dist/{{slug}}.{{channel}}.tar.gz"
     cap="dist/{{slug}}.{{channel}}.cap.toml"
     mkdir -p dist

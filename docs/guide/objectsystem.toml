@@ -1,0 +1,818 @@
+# The ObjectSystem policy. This file IS the shipped default: it is compiled into
+# the binary and used when no objectsystem.toml is found. Copy it to customize -- the harness loads, in
+# order: an explicit `--policy <path>`, then `./objectsystem.toml`, then the
+# agent's issued policy (`~/.hessra/agents/<name>/objectsystem.toml`, or
+# `~/.hessra/objectsystem.toml` on a machine with no enrolled agent), then
+# this default. `hessra-agent docs policy` prints this file.
+#
+# Optional top-level kernel timing (must appear before the first [[...]] block):
+#   activation_ttl_secs = 300        # activation window an issued cap is
+#                                    # tightened to at handout (the <=5-min claim)
+#   intermediate_expiry_secs = 3600  # lifetime of the authority-minted inert
+#                                    # intermediates the ObjectSystem holds
+#   context_ttl_secs = 43200         # lifetime of a session context token. It is
+#                                    # renewed in place well before this, so it
+#                                    # bounds how long a context may sit untouched,
+#                                    # not how long a session may run. An expired
+#                                    # context fails closed on every precluding
+#                                    # check, so keep it comfortably above the gap
+#                                    # between two calls.
+#   carry_ttl_secs = 2592000         # how long the labels sealed with a workspace
+#                                    # item stay acceptable (30 days). Past it
+#                                    # the read is refused and the writer stores
+#                                    # the item again.
+#
+# Optional registry for `hessra-agent fetch <anchor>` (also before the first
+# [[...]] block). Endpoints are tried in order; each serves
+# `<slug>.package.tar.gz` + `<slug>.package.cap.toml` per tool, where slug is
+# the anchor without its `tool:` prefix. Listing an endpoint trusts nothing:
+# a fetched package is admitted only if its registration cap verifies against
+# a publisher tier below, and only if the roster already names the anchor.
+#   [registry]
+#   endpoints = ["https://registry.example.com/tools", "file:///srv/registry"]
+#
+# A bundle -- a policy that travels -- is this same file with a header the
+# authority (or `hessra-sign bundle`) adds, and optionally inline channel
+# config. Leave them out of a hand-authored dev policy; `provision`/`update`
+# refuse a bundle without the header. The authority writes it as dotted root
+# keys (`config.agent = ...`) so an operator body that opens with root-level
+# keys is left as written; a `[config]` table means the same thing.
+#   [config]
+#   agent = "agent:claims-desk" # the bundle cap is anchored here; also the
+#                               # default --user-id (without the prefix)
+#   version = 5                 # monotonic; an agent refuses to move backwards
+#   agent_type = "claims-desk"  # optional: the agent type it was issued from
+#   issued_at = "2026-09-19T00:00:00Z"
+#   org = "acme"                # the issuing org; [registry] is never derived
+#   authority = "https://authority.example"   # from these: subscriptions write it
+#   format_version = 1
+#   [channels.discord]          # the Discord channel's correspondent config,
+#   default_class = "unknown"   # inline (same shape as channels/discord.toml)
+# `[identity]` and `[deployment]` are retired and refused.
+#
+# Conjunctions of exposure labels. When a session holds every member of a set,
+# the ObjectSystem confers the synthesized compound label for it -- the members
+# sorted and joined with '&'. Neither member alone blocks anything; a capability
+# precludes the conjunction by naming the compound:
+#
+#   [[compound_exposure]]
+#   labels = ["credentials:local", "untrusted_input"]
+#
+#   [[object.capability]]
+#   precluding = ["credentials:local&untrusted_input"]
+#
+# '&' is reserved for this. A label containing it is rejected at load, so a tool
+# cannot name a conjunction the ObjectSystem never synthesized.
+#
+# EVERYTHING IN THE GRAPH IS AN OBJECT. A tool is an object whose invocation the
+# MODEL decides; everything else the harness drives. That is the only difference,
+# and `invoker` is where it is written down:
+#
+#   invoker = "model"    (the default) the object is a tool: it appears in the
+#                        model's tool list with its schema, and the model chooses
+#                        when to call it. Say nothing and you get this.
+#   invoker = "harness"  the harness decides. Mediated identically -- same gates,
+#                        same labels, same audit -- but never shown to the model
+#                        and not nameable by it. Channel ingress, session
+#                        routing, and inference are these.
+#
+# Three sections:
+#   [[publisher_tier]] - the can-load gate. An object only onboards if its
+#                        registration is signed by a key in some tier, and the
+#                        tier's `confers` labels are added to every capability
+#                        as an unremovable floor (only a more-trusted signature
+#                        sheds them). NOT optional in practice: there is no
+#                        compiled-in fallback, so a policy with no tiers loads
+#                        nothing at all.
+#   [[object]]         - the authoritative roster. Every object in the graph,
+#                        built-ins included, needs an entry keyed by its anchor
+#                        object id. No entry means NOT onboarded: a tool is
+#                        never shown to the model, and a harness object drops
+#                        whatever it would have handled. `adopt` picks where the
+#                        object's capabilities come from; the adopted set IS the
+#                        ceiling AND the label authority for that object:
+#                          adopt = "manifest"    adopt the object's own manifest
+#                                                capabilities/labels wholesale
+#                                                (the blessing indicator -- use
+#                                                for reviewed tools)
+#                          adopt = "file:<path>" adopt the capability set in a
+#                                                wrapper file (`id` +
+#                                                [[capability]] blocks; relative
+#                                                paths resolve against this
+#                                                policy file's directory) --
+#                                                policy living next to the tool
+#                          adopt = "inline"      adopt the [[object.capability]]
+#                                                blocks in the entry (an empty
+#                                                set onboards it inert:
+#                                                visible, every call denies)
+#                        Capability labels: `conferring` labels are joined into
+#                        session exposure on handout; `precluding` labels block
+#                        handout when already present. Publisher-tier `confers`
+#                        labels are still unioned on unconditionally -- adoption
+#                        cannot shed the tier floor.
+#   [[agent]]          - seed a principal's initial session exposure.
+#
+# READ THIS BEFORE WRITING A `precluding` ON AN INFERENCE ENTRY.
+# Most preclusions cost a call: the tool is denied, the model reads the denial
+# and does something else. A preclusion on `llm:*` costs the SESSION, and there
+# is no way to recover one. There is no turn without inference, exposure only
+# accumulates, and nothing resets it -- exposure belongs to the session rather
+# than to its messages, so a restart restores it along with the transcript. That
+# conversation is over; the operator starts a different one with /new.
+#
+# The trap is that the obvious line is the fatal one:
+#     precluding = ["untrusted_input"]     # BAD: any web fetch kills the session
+#     precluding = ["secrets"]             # fine: only a real secret does
+# Preclude labels that genuinely must not leave the envelope, not routine taint.
+# Startup cross-checks this three ways: it warns when an inference entry
+# precludes a label something in the graph can confer, warns again naming any
+# stored session already in that state, and fails outright if the seeded
+# [[agent]] exposure trips one, because then no session could ever infer.
+
+# --- publisher trust tiers (the can-load gate) ---
+# `keys` entries are keyrefs; the scheme prefix is the extension point:
+#   "builtin"     - the harness's ephemeral per-boot key, signing compiled-in
+#                   tools.
+#   "file:<path>" - a local keypair persisted at <path> (relative paths resolve
+#                   under ~/.hessra), generated on first run with mode
+#                   0600. Signs tools discovered in the tools dir. Key material
+#                   lives only in the key file, never in this policy -- the
+#                   policy is shareable; the credential stays machine-local.
+#   anything else - a public key string (verify-only, for externally-signed
+#                   tools).
+# Future schemes (e.g. "enclave:<name>", "env:<var>") slot into the same
+# strings. A key named here that cannot be loaded or parsed fails startup: a
+# configured key the harness cannot honor is a config error, not a silent skip.
+# Deployments may define any number of tiers, each conferring its own label(s);
+# which tier lists a key is the WHOLE trust decision -- listing the local
+# file: key under a tier that confers nothing would make locally built tools
+# fully trusted (the startup summary calls this out).
+
+[[publisher_tier]]
+name = "trusted"
+confers = []
+keys = ["builtin"]
+
+[[publisher_tier]]
+name = "provisional"
+confers = ["provisional"]
+keys = ["file:dev-publisher.key"]
+
+# --- the roster ---
+# An entry may also say where its tool comes from. At startup a package that is
+# not in ~/.hessra/tools is fetched from `source`, verified against the tiers
+# above, installed, and onboarded in the same start; a fetch that fails leaves
+# the entry unclaimed with a warning. `source` is an origin, never a trust
+# decision -- the package's registration cap decides its tier.
+#   [[object]]
+#   id = "tool:slack-send"
+#   adopt = "manifest"
+#   source = "http://localhost:3000/registry/slack-send.package.tar.gz"
+#   # or source = "registry" to resolve by anchor through [registry] endpoints
+#
+# Built-in tools first (invoker defaults to "model"), then the harness-invoked
+# objects. Admitted with out-of-box behavior. The two sinks
+# (write_file's filesystem:output, Discord send) define their capabilities
+# inline so the exfiltration preclusions live here: they block handout once the
+# session holds `untrusted_input` (web_fetch's manifest confers it) or
+# `provisional` (touched an unreviewed tool) -- the lethal-trifecta defense.
+
+[[object]]
+id = "tool:read-file"
+adopt = "manifest" # general/source/config/output read; secrets and documents absent by design
+
+# Every write this tool can perform is precluded once the session is exposed, so
+# the claim is "a tainted session cannot write to the filesystem" rather than
+# "...cannot write to certain filenames". Both rows carry the same preclusion on
+# purpose: the resource a write lands on is decided by the PATH the model chose
+# (`classify_path` sorts by extension and prefix -- `filesystem:output` is
+# target/, *.log, *.jsonl, *.lock; `filesystem:documents` is PDFs and office
+# files, which neither tool ever holds; `filesystem:general` is the rest), and
+# the model is told nothing about that sorting. Precluding only one of them
+# would make the defense turn on a filename the model picked for unrelated
+# reasons. A deployment that wants a tainted session to keep scratch space drops
+# the `precluding` line from the `filesystem:general` row -- deliberately, and
+# knowing that a file the operator later reads is a path out.
+[[object]]
+id = "tool:write-file"
+adopt = "inline"
+[[object.capability]]
+resource = "filesystem:general"
+operation = "write"
+precluding = ["untrusted_input", "provisional"]
+[[object.capability]]
+resource = "filesystem:output"
+operation = "write"
+precluding = ["untrusted_input", "provisional"]
+
+[[object]]
+id = "tool:web-fetch"
+adopt = "manifest" # confers untrusted_input per its manifest
+
+# WORKSPACE: labeled files between agents. One object fronts a named root of
+# items. `workspace_write` stores text as an item, `workspace_read` reads one
+# back, in this agent or another that shares the root, and `workspace_stat`
+# looks at one without reading it. The labels go with
+# the data: a write row has `carry = "seal"`, so the kernel signs the
+# session's whole exposure set with this agent's identity key; a read row has
+# `carry = "confer"`, so the kernel verifies that evidence and adds the set to
+# the reading session at handout, before the content is returned. A reader's
+# sinks that preclude any of those labels close exactly as if it had gathered
+# the data itself.
+#
+# An item is designated by directory and name. The directory is yours: the
+# entry's [object.classify] table lists the directories and classes them, and
+# the roster holds a row per class and operation. A directory outside the
+# table does not exist to the agent; rules and a default class are refused.
+# The name is the agent's. The sealed labels are bound to the workspace's id,
+# the directory, the name and the content, so an item copied to another name,
+# directory or workspace does not verify. The agent is offered a tool only
+# for an operation it holds a row for.
+#
+# [object.settings] names the workspace: `workspace` is its id, the same on
+# every agent that shares it, and is required. `root` is where the items are:
+# an absolute path, or `~/...` for one under the home directory (a relative
+# path is refused); `--workspace-dir` overrides it, and absent both it is
+# ~/.hessra/workspace.
+#
+# A class is a trust profile as well as an exposure profile:
+#   - A write row is unprecluded unless you say otherwise: a tainted session
+#     may deposit, since its taint travels. `precluding` on the write row is
+#     the directory's ceiling.
+#   - `carry_from` on a read row lists the other agents whose items this one
+#     accepts there, by the identity key each prints in its startup summary.
+#     An agent always accepts its own. A reader of a directory should accept
+#     every writer of it; for a pairwise relationship, give each writer a
+#     directory. The resolved snapshot states each read row's whole accepted
+#     set as `carry_accepts`.
+#   - `carry` is the object's own declaration and a row restates it exactly;
+#     a read row that dropped it is refused at onboarding.
+#   - A `stat` row (`carry = "peek"`) lets the agent ask what reading an item
+#     would cost before it reads: whether the item exists, the labels it
+#     carries, which are new to the session, which tools they would close,
+#     and whether one of those ends the session. It verifies exactly as the
+#     read does and confers nothing. It stands on the read row of its class:
+#     it has no `carry_from` and believes whom that row believes, it is
+#     precluded by whatever precludes that row, whether or not you repeat
+#     the list, and it counts the labels that row confers of its own in what
+#     reading would add. A class with no read row has no stat. Withhold the
+#     row and the agent learns an item's cost by paying it.
+#
+# What a call learns about a name is decided after its row is: an agent with
+# no read row for a directory, or one whose session holds a label the row
+# precludes, is told the same thing whether or not the name exists.
+#
+# Not admitted by default: who shares a root is a decision.
+#
+# With the workspace admitted, its root must be one nothing else here reads
+# or writes, and the agent refuses to start otherwise: it may not be, be
+# inside, or contain the project root, the tools directory, or a directory
+# the agent keeps state in, and may not be or contain ~/.hessra. A directory
+# of its own under ~/.hessra is fine, and a path with ".." is refused. A deno
+# tool whose declared read or write paths meet it is not onboarded. With or
+# without a workspace, a deno tool is loaded only when its module graph stays
+# in its own directory and is one it cannot change by running: Deno reads
+# imports without consulting the read permission, so a graph that imports a
+# file from outside, a file that does not exist yet, or a file under one of
+# the tool's own write paths is refused, as is a tool whose modules cannot be
+# cached. A tool that runs as the user (a subprocess, or a deno tool with
+# `run`) can read the root and this agent's identity key: it is named in a
+# startup warning, and when its publisher tier confers `provisional` the
+# workspace is withdrawn for the run. Compound labels do not travel: a reader
+# synthesizes its own from the plain labels an item carries.
+#   [[object]]
+#   id = "tool:workspace"
+#   adopt = "inline"
+#   [object.settings]
+#   workspace = "claims"
+#   root = "~/.hessra/workspace"
+#
+#   [[object.classify.member]]      # a directory this agent writes and reads
+#   class = "shared"
+#   ids = ["notes"]
+#   [[object.classify.member]]      # another agent's outbox: read only
+#   class = "from-intake"
+#   ids = ["intake-out"]
+#
+#   [[object.capability]]
+#   resource = "workspace:item"
+#   class = "shared"
+#   operation = "write"
+#   carry = "seal"
+#   [[object.capability]]
+#   resource = "workspace:item"
+#   class = "shared"
+#   operation = "read"
+#   carry = "confer"
+#   carry_from = ["ed25519/<each other writer's identity key>"]
+#   [[object.capability]]
+#   resource = "workspace:item"
+#   class = "shared"
+#   operation = "stat"
+#   carry = "peek"
+#   [[object.capability]]
+#   resource = "workspace:item"
+#   class = "from-intake"
+#   operation = "read"
+#   carry = "confer"
+#   carry_from = ["ed25519/<the intake agent's identity key>"]
+
+# HANDOFF is a workspace directory that holds one item, with each end a
+# bound tool. Put the directory in a class of its own and give its rows
+# `expose`: the writing agent gets a tool that takes `content` and nothing
+# else, the reading agent one that takes nothing, each under the name and
+# description you write. You have named where things go, and the model has
+# no argument to point elsewhere, and is told nothing back about where: the
+# tool's replies say "the handoff item", and a refusal from the kernel says
+# "the item this tool is bound to". The item's name is fixed by the object
+# (`item`); the class tools cannot reach the directory, and a `stat` row can
+# be bound the same way. `expose` needs a class of exactly one directory.
+#
+# On the writing agent:
+#   [[object.classify.member]]
+#   class = "to-review"
+#   ids = ["review-in"]
+#   [[object.capability]]
+#   resource = "workspace:item"
+#   class = "to-review"
+#   operation = "write"
+#   carry = "seal"
+#   expose = { name = "hand_to_review", description = "Leave the finished summary for the review agent." }
+#
+# On the reading agent, in the same workspace:
+#   [[object.classify.member]]
+#   class = "from-intake"
+#   ids = ["review-in"]
+#   [[object.capability]]
+#   resource = "workspace:item"
+#   class = "from-intake"
+#   operation = "read"
+#   carry = "confer"
+#   carry_from = ["ed25519/<the intake agent's identity key>"]
+#   expose = { name = "take_from_intake", description = "Take the summary the intake agent left. Adds its exposure labels to this session." }
+
+# APP PACKAGES AND CLASS TOOLS. A registry package that fronts many members of
+# one kind (a Slack channel, a repository) declares `[tool.resource]` in its
+# manifest: the class is its resource and an argument names the member per
+# call. One package may expose several model-facing tools over one anchor
+# (`[[tool.expose]]`: slack_read, slack_post, slack_channels on `tool:slack`),
+# each its own operation with one `[[capability]]` row; a row at the class
+# takes the member, a row at the anchor itself (`tool:slack/list`) has none.
+# The roster says which members this agent deals with, and as what, by
+# CLASSIFYING them under `[object.classify]` -- the object's own
+# configuration, like a channel's correspondent file. The package's in-harness
+# half puts each call's member in a class before the kernel is asked; the
+# kernel selects the row for that class and confers that row's labels; the
+# member rides the activation as a designation the tool verifies. Nobody
+# writes a row per channel. A package may also declare its listing
+# (`[tool.resource.discover]`): the harness then runs that operation itself,
+# at start and every few minutes, and keeps each member's id, name and the
+# declared facts under ~/.hessra/discovered for the operator (`hessra-agent
+# members`) and the console. Nothing listed reaches the model.
+#
+# A classifier may also hold RULES over those facts, read after the table and
+# before the default, top to bottom, first match wins. A `when` rule delegates
+# classification to whoever controls the fact upstream; a `name_prefix` rule
+# trusts everyone who can rename a member. A rule may bound how old the facts
+# it reads may be (`fresh`, 1m to 24h): older, and the harness lists again in
+# the call, and refuses the call (`denied:stale`) if it cannot. Put it on the
+# rules that lead to classes with post rows. A package may propose starter
+# classes ([tool.resource.starter]) that the console offers when it is added;
+# the roster below is still the only classifier the agent reads.
+#   [[object.classify.rule]]
+#   class = "customer"
+#   when = { is_ext_shared = true }  # a fact the package's listing declares
+#   fresh = "2m"
+#   [[object.classify.rule]]
+#   class = "vendors"
+#   name_prefix = "vendor-"
+#
+# The common case needs no rows at all. The entry adopts the manifest, so the
+# publisher's labels and env stand, and only lists members: those are served
+# by every member operation, every other member is denied by name, and `list`
+# (no member) runs as published.
+#   [[object]]
+#   id = "tool:slack"
+#   adopt = "manifest"
+#   source = "registry"
+#   [object.classify]
+#   [[object.classify.member]]
+#   class = "internal"
+#   ids = ["C0123ABCDE", "C0456FGHIJ"]
+#
+# An entry that means to label a class itself goes inline and writes one row
+# per class and operation. Class names are this deployment's vocabulary; a
+# publisher's manifest may not name one. The rows at the class are all classed
+# or all classless (the manifest shape above), never a mix: a classless row
+# serves every class but the default, so one beside class rows would hand its
+# operation to every class. A row at the anchor itself serves no member and
+# carries no class. A class with no row for the operation, and the default
+# class when no row names it, deny. The `customer` row below is what lets a
+# sink elsewhere preclude `customer_data`; `customer` has no post row, so
+# customer channels are read and never posted to.
+#   [[object]]
+#   id = "tool:slack"
+#   adopt = "inline"
+#   env = ["SLACK_BOT_TOKEN"]        # inline adopts only the env it lists
+#   source = "registry"
+#   [object.classify]
+#   default = "unclassified"         # no row names it, so unlisted members deny
+#   [[object.classify.member]]
+#   class = "internal"
+#   ids = ["C0123ABCDE"]
+#   [[object.classify.member]]
+#   class = "customer"
+#   ids = ["C0999ZZZZZ"]
+#   [[object.capability]]
+#   resource = "slack:channel"
+#   class = "internal"
+#   operation = "read"
+#   conferring = ["untrusted_input"]
+#   [[object.capability]]
+#   resource = "slack:channel"
+#   class = "internal"
+#   operation = "post"
+#   precluding = ["untrusted_input", "provisional"]
+#   [[object.capability]]
+#   resource = "slack:channel"
+#   class = "customer"
+#   operation = "read"
+#   conferring = ["untrusted_input", "customer_data"]
+#   [[object.capability]]
+#   resource = "tool:slack"          # the anchor itself: no member, no class
+#   operation = "list"
+#   conferring = ["untrusted_input"]
+#
+# A destination is a bound tool: a row over a class of one (one table entry,
+# one id, no rule, not the default) exposed to the model under this
+# deployment's own name and description, with the member argument removed and
+# set by dispatch. The model sees `post_agent_notes(text)` and nothing about
+# the channel; the row serves that tool alone, so the class tool (slack_post)
+# is not offered unless another, unbound post row exists. Sinks are added this
+# way, one named destination at a time.
+#   [[object.classify.member]]
+#   class = "agent-out"
+#   ids = ["C0777NOTES"]
+#   [[object.capability]]
+#   resource = "slack:channel"
+#   class = "agent-out"
+#   operation = "post"
+#   precluding = ["untrusted_input", "provisional"]
+#   expose = { name = "post_agent_notes", description = "Leave a note for the ops team." }
+#
+# A tool no row serves is not offered to the model at all: an entry that
+# adopts only the `list` row (what the console writes when an app is added)
+# lists channels and nothing else until classes and destinations are added.
+# That listing row is the harness's: `invoker = "harness"` on a row at the
+# anchor means the harness lists through it and the model is not offered the
+# operation (nor the names, topics and purposes it returns). Drop the key to
+# offer the listing to the model, which members by rule need, since the model
+# learns them through `list`.
+#   [[object.capability]]
+#   resource = "tool:slack"
+#   operation = "list"
+#   conferring = ["untrusted_input"]
+#   invoker = "harness"
+#
+# Pinning rows to members (`designations = { channel = "C0123ABCDE" }`, one
+# row per member) predates classes and still works; an entry does one or the
+# other. A capability row's grammar is closed: a key this agent does not know
+# refuses the policy rather than silently dropping a condition.
+
+[[object]]
+id = "tool:magic-tool"
+adopt = "manifest"
+
+[[object]]
+id = "cli:stdin"
+adopt = "manifest"
+
+[[object]]
+id = "cli:stdout"
+adopt = "manifest"
+
+[[object]]
+id = "conversation:history"
+adopt = "manifest"
+
+# Inference. `invoker = "harness"` means the harness decides to call it and the
+# model never sees it -- it is an object in the graph, not a tool. Both inference
+# call sites (the turn loop and compaction) go through this entry.
+#
+# `precluding` is EMPTY on purpose, so enforcement ships silent: out of the box
+# nothing is ever denied here and behavior is exactly what it was before this
+# entry existed. A deployment opts in by naming labels below.
+#
+# Before adding one, read the session-fatal warning in the header above: a
+# preclusion here costs the session, not the call.
+#
+# The payoff when it does fire: the denial lands mid-turn, after the conferring
+# call and before the model sees the result, so the content never reaches the
+# provider rather than reaching it and being unable to leave again.
+#
+# Which provider stands behind the object is this entry's id: the one `llm:*`
+# entry rostered is the one the harness builds (`--provider <name>` breaks a
+# tie when a policy rosters several). `[object.settings]` configures it; it is
+# the one place a harness object's own settings live, so an issued bundle
+# carries them. Credentials are never here: the Anthropic key comes from
+# ANTHROPIC_API_KEY or `hessra-agent api-key`, Bedrock signs with the
+# machine's AWS credentials (environment, profile, SSO, role).
+[[object]]
+id = "llm:anthropic"
+invoker = "harness"
+adopt = "inline"
+
+[object.settings]
+model = "claude-sonnet-5-5"
+
+[[object.capability]]
+resource = "llm:anthropic"
+operation = "infer"
+conferring = []
+precluding = []
+
+# Amazon Bedrock through the Converse API, which every Bedrock model family
+# speaks. Replace the entry above with this one (keep its conferring/precluding).
+# `model` is a base model id or a cross-region inference profile id: OpenAI
+# GPT-5.x on bedrock-runtime needs the profile form (us.openai.gpt-5.5 or
+# global.openai.gpt-5.5); gpt-oss is in-region (openai.gpt-oss-120b-1:0);
+# Claude is us.anthropic.claude-sonnet-5-5. `region` and `profile` are
+# optional and default to the AWS environment. `extra` is passed through as
+# additionalModelRequestFields for model-specific knobs.
+# [[object]]
+# id = "llm:bedrock"
+# invoker = "harness"
+# adopt = "inline"
+#
+# [object.settings]
+# model = "us.openai.gpt-5.5"
+# region = "us-east-1"
+# # profile = "pilot"
+# # extra = { reasoning_effort = "low" }
+#
+# [[object.capability]]
+# resource = "llm:bedrock"
+# operation = "infer"
+# conferring = []
+# precluding = []
+
+# Powersuit, for development: no model is called. The agent writes each
+# inference request to <project>/.hessra[/agents/<name>]/powersuit/ and waits
+# for whoever sits in the model's seat to answer it with
+# `hessra-agent powersuit next` and `hessra-agent powersuit reply`. Everything
+# else runs as it does with a model. `model` is optional and only a label on
+# the audit line.
+# [[object]]
+# id = "llm:powersuit"
+# invoker = "harness"
+# adopt = "inline"
+#
+# [[object.capability]]
+# resource = "llm:powersuit"
+# operation = "infer"
+# conferring = []
+# precluding = []
+
+# --- channel ingress ---
+# Where content ENTERS a session. `invoker = "harness"`: nobody decides to be
+# messaged, so these are objects and never tools. The model's read of an
+# already-buffered message (discord:dm below) is a different object on the other
+# side of the buffer, and stays a tool.
+#
+# This is where inbound taint belongs. A DM from a stranger is untrusted content
+# exactly as a fetched web page is, and conferring here is what makes the sink
+# preclusions further down fire on content that ARRIVED rather than only on
+# content the model went and got.
+#
+# Deleting a channel's entry turns that channel off: every message arriving on
+# it is dropped at the gate, audited, and never reaches the model. Startup warns
+# if a channel is live in the process but missing here, because the symptom
+# otherwise is a terminal that silently ignores you.
+#
+# CORRESPONDENT CLASSES. A channel that defines classes in its own config
+# (`channels/discord.toml` in the agent's directory) classifies each message's author and asks for
+# `<channel>:<class>/receive` instead of the anchor -- so a deployment can label
+# a message by who sent it, and refuse a class entirely by simply not writing a
+# row for it. The class names are that deployment's vocabulary; nothing in the
+# binary knows them. A channel whose config classifies nothing lands every
+# author on the anchor row (`channel:discord/receive`). The class rows below
+# match the example Discord config: the `operator` class is heard (and
+# still confers `untrusted_input`: a Discord message is third-party text
+# however well known its author), and the `unknown` class gets the configured
+# refusal and nothing else -- no receive row means those messages mint no
+# session and reach no model.
+
+[[object]]
+id = "channel:cli"
+invoker = "harness"
+adopt = "inline"
+[[object.capability]]
+resource = "channel:cli"
+operation = "receive"
+# confers nothing: the operator at the terminal is the trusted principal
+
+# --- operator directives ---
+# Text the operator writes here instead of typing it, delivered by the harness.
+# Two settings, each behind its own capability row:
+#
+#   instructions  standing instructions, joined to the system prompt of every
+#                 session. Read once at startup under `load`.
+#   startup       a message delivered as the first turn each time the agent
+#                 starts (with --resume too), so it begins working with nobody
+#                 typing. Admitted under `receive` into the terminal's session.
+#
+# Drop a row to turn that half off; with neither setting the entry does nothing.
+# `receive` may confer labels like any channel. `load` cannot: it runs as the
+# harness principal, so use [[agent]] initial_exposure for a label every session
+# should start with. Credentials do not belong here: this text is in the bundle
+# and in the model's context.
+#
+# With a startup message, `hessra-agent --headless` runs with no terminal until
+# signalled, and `hessra-agent < /dev/null` runs the startup turn and exits.
+#
+# [object.settings]
+# instructions = """
+# You triage inbound support tickets for the EMEA queue.
+# """
+# startup = """
+# Read the tickets in ./inbox and write a summary to ./out/summary.md.
+# """
+
+[[object]]
+id = "channel:directive"
+invoker = "harness"
+adopt = "inline"
+[[object.capability]]
+resource = "channel:directive"
+operation = "load"
+[[object.capability]]
+resource = "channel:directive"
+operation = "receive"
+
+# Scheduled events: prompts the operator schedules in the authority's console,
+# handed to this agent when they come due and run with nobody typing. Off
+# unless this entry is here; the console adds it when events are turned on for
+# an agent. An event brings exactly the labels its `receive` row confers: the
+# authority asserts none. Each event arrives signed by the org's management
+# key and is dropped if it does not verify under the key pinned at enrollment.
+# An event that asks for a session of its own also needs the `endpoint:event`
+# rows on session:router below.
+#
+# [[object]]
+# id = "channel:event"
+# invoker = "harness"
+# adopt = "inline"
+# [[object.capability]]
+# resource = "channel:event"
+# operation = "receive"
+# conferring = []
+
+[[object]]
+id = "channel:discord"
+invoker = "harness"
+adopt = "inline"
+[[object.capability]]
+resource = "channel:discord"
+operation = "receive"
+conferring = ["untrusted_input"]
+[[object.capability]]
+resource = "discord:operator"
+operation = "receive"
+conferring = ["untrusted_input"]
+[[object.capability]]
+resource = "discord:unknown"
+operation = "refuse"
+
+# --- session routing ---
+# A session is `sess:<id>`, minted here, with NO channel in its identity. What
+# has a channel is the ENDPOINT a message came from, keyed `{channel}:{local
+# id}` -- the channel supplies only the local half, so it can never name an
+# endpoint outside itself whatever it proposes.
+#
+# `designations = { channel = "..." }` is pinned onto the capability at mint, so
+# it constrains rather than merely describes: a call proposing a different
+# channel for the same row fails closed at verification.
+#
+# Three operations:
+#   create -- mint a session for an endpoint that has never spoken
+#   resume -- reattach an endpoint to the session it already has (every message
+#             after the first; picking up after a restart)
+#   renew  -- move an endpoint to a NEWLY minted session, abandoning the one it
+#             was on. A deliberate act (`/new`), never something traffic can
+#             trigger: `create` stays idempotent for a bound endpoint so a
+#             message can never mint a clean session.
+# None of them takes a session id from anyone: create and renew mint, resume
+# looks up. That is what stops inbound content landing in a session it does not own,
+# and it is why there is no operation here for binding an endpoint to someone
+# else's session. Sessions have channel-free identities so that such an
+# operation stays expressible later; it is deliberately not built, because a
+# joining endpoint brings its own accumulated exposure and what happens to that
+# is an open question rather than a plumbing detail.
+#
+# Removing a row turns that authority off: drop `resume` for a channel and every
+# message after the first is denied; drop `create` and it can never start one.
+
+[[object]]
+id = "session:router"
+invoker = "harness"
+adopt = "inline"
+
+[[object.capability]]
+resource = "endpoint:cli"
+operation = "create"
+designations = { channel = "cli" }
+[[object.capability]]
+resource = "endpoint:cli"
+operation = "resume"
+designations = { channel = "cli" }
+# `/new` at the terminal. The only way out of a session whose accumulated
+# exposure has made it unusable: exposure never comes back down, and it belongs
+# to the session rather than the transcript, so a restart restores it too.
+[[object.capability]]
+resource = "endpoint:cli"
+operation = "renew"
+designations = { channel = "cli" }
+
+[[object.capability]]
+resource = "endpoint:discord"
+operation = "create"
+designations = { channel = "discord" }
+[[object.capability]]
+resource = "endpoint:discord"
+operation = "resume"
+designations = { channel = "discord" }
+# A scheduled event's own session, at the endpoint `event:<event id>`. Needed
+# only with the channel:event entry above.
+#
+# [[object.capability]]
+# resource = "endpoint:event"
+# operation = "create"
+# designations = { channel = "event" }
+# [[object.capability]]
+# resource = "endpoint:event"
+# operation = "resume"
+# designations = { channel = "event" }
+
+# No `renew` row for discord, deliberately: an inbound endpoint must never be
+# able to shed the exposure its own traffic conferred. Issuing one would make
+# "send a message, get a clean session" a capability someone else holds.
+
+# Conferring labels on these rows do nothing: session routing runs as the
+# harness principal, whose context is authority-only and never accumulates. To
+# taint what arrives, use the channel entry above. Startup warns if you try.
+
+# One anchor, two tools (the Discord read and send tools both anchor
+# discord:dm); the inline set names the full capability surface for the anchor.
+# Unclaimed without --discord (reported as a note, not an error).
+[[object]]
+id = "discord:dm"
+adopt = "inline"
+[[object.capability]]
+resource = "discord:dm"
+operation = "read"
+# Reading a DM puts a stranger's words in front of the model, so the read is a
+# conferral point in its own right -- not a duplicate of the channel's. The
+# channel labels the *arrival* of a message (the notification says only that one
+# came in); this labels the *content* entering the context. Drop this and a
+# session can read third-party text and still reach a sink.
+conferring = ["untrusted_input"]
+[[object.capability]]
+resource = "discord:dm"
+operation = "send"
+# NOT precluded by `untrusted_input`, deliberately, and the argument is
+# structural rather than a judgement about how risky replying feels. The send
+# takes no target: it reaches the correspondents this session is already talking
+# to, resolved from the harness's own endpoint list, and the model has nothing to
+# point elsewhere. So the reach of a prompt-injected session here is "say
+# something to the person who is already in this conversation" -- which is what
+# the conversation is for. Precluding it instead bought a bot that could be
+# messaged and could never answer, since reading the DM taints the session that
+# has to reply to it.
+#
+# The allowance is one row wide. A session that has read a DM still cannot
+# write_file, and still cannot reach anyone outside the room.
+precluding = ["provisional"]
+
+# --- external tools (uncomment and name an installed tool to enable) ---
+# Adoption modes: "manifest" takes the tool's declared capabilities, "inline"
+# dictates them here, and "file:<path>" points at a wrapper file next to the
+# tool that holds the authoritative set. The same rule covers the process
+# environment: a manifest proposes `env = [...]` (the variable names it
+# needs), "manifest" adopts that proposal, "inline" passes exactly the names
+# listed on the entry (none by default), and a wrapper file carries its own.
+# Everything not adopted is withheld; nothing is inherited from the agent.
+#
+# Inline mode: this deployment dictates the capability set and the env here.
+# [[object]]
+# id = "tool:<slug>"
+# adopt = "inline"
+# env = []
+# [[object.capability]]
+# resource = "tool:<slug>"
+# operation = "invoke"
+# precluding = ["untrusted_input"]
+
+# --- per-agent initial exposure (optional) ---
+# [[agent]]
+# id = "agent:alex"
+# initial_exposure = []

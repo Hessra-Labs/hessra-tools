@@ -2,6 +2,16 @@
 
 The tools published on the public `hessra/hessra` registry: their specs, handlers, recorded fixtures and docs, built with the `hessra-agent` tool factory. This repo is the worked example other registries copy.
 
+## New here
+
+- [docs/guide/overview.md](docs/guide/overview.md): the model in one page
+- [docs/guide/quickstart.md](docs/guide/quickstart.md): install, enroll, run, then build and publish a first tool
+- [docs/guide/tool-authoring.md](docs/guide/tool-authoring.md): the reference for building tools
+- [docs/guide/troubleshooting.md](docs/guide/troubleshooting.md): what each error means
+- [AGENTS.md](AGENTS.md): the short version for a coding agent working in this repo
+
+The guide is the output of `hessra-agent docs`, so the installed binary prints the same text for its own version.
+
 ## Features
 
 - One package per upstream instance, one `[[capability]]` row per exposed operation, one upstream host; a source and a sink never share a row
@@ -72,9 +82,9 @@ Twice, both times by the authority, both times because a person acted. At publis
 ## Credentials, by track
 
 - Track 1: none.
-- Track 2, GitHub: `gh auth token | hessra-agent secret set GITHUB_TOKEN`
+- Track 2, GitHub (planned, no tools here yet): `gh auth token | hessra-agent secret set GITHUB_TOKEN`
 - Track 3, Slack: create your own Slack app from [docs/slack-app-manifest.json](docs/slack-app-manifest.json), install it to your workspace, invite the bot to channels, then `hessra-agent secret set SLACK_BOT_TOKEN`; [docs/slack-setup.md](docs/slack-setup.md)
-- Track 4, Linear: paste an API key with `hessra-agent secret set LINEAR_API_KEY`
+- Track 4, Linear (planned, no tools here yet): paste an API key with `hessra-agent secret set LINEAR_API_KEY`
 
 A tool's manifest lists the environment names it needs; the roster entry that adopts the manifest passes them, and nothing else, into the tool's process.
 
@@ -95,7 +105,7 @@ just bless <slug>         # promote to blessed after the review
 just verify-published <slug> [channel]   # check the served pack against its cap file and the local manifest
 ```
 
-`HESSRA_AGENT` overrides which `hessra-agent` binary the recipes run; `HESSRA_AUTHORITY` overrides the authority the publish recipes talk to. CI installs the current release from `https://control.hessra.net/install.sh` without enrolling it and runs `just check`.
+`HESSRA_AGENT` overrides which `hessra-agent` binary the recipes run; `HESSRA_AUTHORITY` overrides the authority the publish recipes talk to; `HESSRA_REGISTRY_ORG` and `HESSRA_REGISTRY` name the registry they publish to (default `hessra/hessra`), which is what a fork of this repo changes to publish to its own org. CI installs the current release from `https://control.hessra.net/install.sh` without enrolling it and runs `just check`.
 
 ## License
 
