@@ -115,8 +115,10 @@ In the handler:
 - Treat the response as untrusted too. Check that the fields you use are
   present and of the type you expect, and return only those. Do not pass an
   upstream body through whole.
-- Return a string. Throw an `Error` with a plain message on failure; the
-  model sees the message.
+- Return a string. For structured data, `JSON.stringify(value, null, 2)` of
+  an object you built field by field. A field the upstream documents as
+  nullable can be returned as `null`. Throw an `Error` with a plain message
+  on failure; the model sees the message.
 - Log with `console.error`. Standard output belongs to the protocol.
 
 The SDK surface a handler uses is small:
@@ -133,7 +135,8 @@ fetchJson<T>(ctx, url, init?): Promise<T>
 
 `fetchJson` decodes a JSON body. On a non-2xx status it throws an `Error`
 whose message is the status, method and URL (query string dropped) and the
-first 200 bytes of the body.
+first 200 bytes of the body. That excerpt reaches the model, which is fine
+for a `source` and worth catching and rewording in a `neutral` tool.
 
 ## What the process can see
 
@@ -199,6 +202,13 @@ agent denies a call that names a member the roster has not classed. The
 manifest never lists members. The member argument must be a required string
 input. One class and one member argument per package.
 
+Use a class when access to one member should not imply access to the rest:
+channels of a workspace, mailboxes, private repositories. Do not use one for
+a public lookup where every member is equally open (any Wikipedia article,
+any public repository's metadata); plain arguments are enough. A member named
+by two arguments (`owner` and `repo`) does not fit a class as it stands: take
+one argument such as `owner/repo`, or leave the class out.
+
 A class package may also list its members for the operator's console
 (`discover`) and propose starter classes (`[resource.starter]`). The `slack`
 package in hessra-tools is the worked example.
@@ -226,8 +236,23 @@ channel = { type = "string" }
 text = { type = "string" }
 ```
 
-The package then has `handlers/<operation>.ts` per operation. An operation
-that takes no member sets `member = false`.
+With `[[expose]]`, `exposure` and the inputs move from `[spec]` and `[input]`
+onto each block. Each tool is named `<slug with _>_<operation>`
+(`github_repo_info` for slug `github-repo`, operation `info`) unless the
+block sets `name`. An operation that takes no member sets `member = false`.
+
+The derived layout differs from a single tool's:
+
+| File | Role |
+|---|---|
+| `handlers/<operation>.ts` | Yours. One handler per operation. |
+| `handlers/lib.ts` | Yours. What the handlers share: the upstream host and the request headers. |
+| `handlers/<operation>_test.ts` | Starts derived, grows by hand. |
+| `handlers/replay_test.ts` | The record and replay harness the tests share. Add shared test helpers here. |
+| `fixtures/<operation>/` | Recorded responses, per operation. |
+
+In the `hessra-agent tools` report each tool has its own line, marked
+`one of N tools on tool:<slug>`.
 
 ## How a deployment admits your tool
 

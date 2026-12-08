@@ -36,7 +36,8 @@ tool's directory is in the tools directory the agent is reading
 
 **`WARNING: skipped <name>: its deno modules could not be cached`**
 Deno could not fetch or check the tool's imports. Check that `deno` is on
-your `PATH` and that the machine can reach `jsr.io`. On hessra-agent 0.18.0
+your `PATH` and that the machine can reach `jsr.io` and `registry.npmjs.org`
+(the SDK's own dependency comes from npm; this happens once, at install). On hessra-agent 0.18.0
 and earlier a relative `--tools-dir` also causes this; pass an absolute
 path.
 
@@ -126,6 +127,24 @@ That agent is running. Stop it first.
 **`tool publish` or `registry list` says you are not signed in**
 Those use an operator session, which is separate from an agent's enrollment:
 `hessra-agent operator login <authority>`.
+
+## Where things live
+
+| Path | What |
+|---|---|
+| `~/.hessra/bin/` | The `hessra-agent` binary |
+| `~/.hessra/agents/<name>/` | One enrolled agent: its identity key, `agent.toml` (enrollment and saved secrets), issued `objectsystem.toml`, installed `tools/`, conversations |
+| `~/.hessra/machine.toml` | The model provider key every agent on the machine shares |
+| `~/.hessra/dev-publisher.key` | The local key that signs tools loaded from a folder, in the provisional tier |
+| `<project>/.hessra/` | Per-project logs: the audit log, the gap log, and the resolved policy snapshot |
+| `<tool>/.deno-cached` | A marker that the tool's modules are cached; safe to delete |
+
+`HESSRA_HOME` moves `~/.hessra` somewhere else, which is how to try
+something without touching the agents already on a machine:
+
+```sh
+HESSRA_HOME=/tmp/hessra-scratch hessra-agent --tools-dir "$PWD/tools" tools
+```
 
 ## The model provider refuses
 
