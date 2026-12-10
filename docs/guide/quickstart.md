@@ -216,5 +216,9 @@ time you publish.
 
 - `hessra-agent docs overview`: the model in one page
 - `hessra-agent docs tool-authoring`: specs, manifests, exposure, credentials
+- `hessra-agent docs writing-policy`: the roster, labels, adoption, tiers
+- `hessra-agent docs operating-agents`: enrollment, agent types, running as a
+  service, workspaces, scheduled events
+- `hessra-agent docs registries`: publish, review, bless, subscribe
 - `hessra-agent docs troubleshooting`: what each error means
 - https://github.com/Hessra-Labs/hessra-tools: worked examples to copy

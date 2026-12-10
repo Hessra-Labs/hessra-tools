@@ -10,8 +10,10 @@ A tool is a directory with a `manifest.toml` and a single Deno entry script.
 The agent holds no capabilities of its own: for each call, the kernel checks
 the session's exposure, hands the tool a short-lived capability narrowed to
 that call, and the tool verifies it before its handler runs. The manifest
-only **proposes** capabilities, environment names and permissions; the
-agent's roster adopts them or states its own. Your tool code never reads or
+only **proposes** capabilities and environment names; the agent's roster
+adopts them or states its own. Its permissions (which host it may reach, which
+paths it may read) are not negotiable by the roster: they are what a reviewer
+reads and what the process is started with. Your tool code never reads or
 reasons about exposure: the decision was made before your handler was called.
 So the design work is the declarations, and the mechanics are generated.
 
@@ -261,7 +263,7 @@ A tool that no roster entry names is not shown to the model at all.
 ```toml
 [[object]]
 id = "tool:github-issue-read"   # must match the manifest's object_id exactly
-adopt = "manifest"              # take the manifest's capabilities, env and permissions as proposed
+adopt = "manifest"              # take the manifest's capabilities and env as proposed
 ```
 
 `adopt = "inline"` makes the deployment the label authority. It writes its

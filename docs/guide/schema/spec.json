@@ -1,0 +1,392 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SpecFile",
+  "description": "The spec file: `[spec]`, optional `[hints]`, optional `[input]`, optional\n`[resource]`, and for an app package one `[[expose]]` per tool.",
+  "type": "object",
+  "properties": {
+    "expose": {
+      "description": "`[[expose]]`: the model-facing tools of an app package, one per\noperation. Each becomes a `[[tool.expose]]` block and one\n`[[capability]]` row. Empty for a single tool, whose operation,\nexposure and input are on `[spec]` and `[input]`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SpecExpose"
+      }
+    },
+    "hints": {
+      "description": "One line per secret: how the operator obtains it. Becomes\n`[tool.env_hints]`.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {}
+    },
+    "input": {
+      "description": "Input fields, each a JSON Schema fragment plus `optional`. Becomes\n`input_schema`. A single tool's; an app puts them on each expose.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/InputField"
+      }
+    },
+    "resource": {
+      "description": "The class the tool fronts and the argument that designates the member\na call is about. Becomes `[tool.resource]`, and the capability row\nnames the class instead of the tool. Absent for a leaf.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SpecResource"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "spec": {
+      "$ref": "#/$defs/Spec"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "spec"
+  ],
+  "$defs": {
+    "Auth": {
+      "oneOf": [
+        {
+          "description": "`Authorization: Bearer <secret>`.",
+          "type": "string",
+          "const": "bearer"
+        },
+        {
+          "description": "`<auth_name>: <secret>`.",
+          "type": "string",
+          "const": "header"
+        },
+        {
+          "description": "`?<auth_name>=<secret>`.",
+          "type": "string",
+          "const": "query"
+        }
+      ]
+    },
+    "Exposure": {
+      "description": "The whole exposure decision for a leaf.",
+      "oneOf": [
+        {
+          "description": "Returns content authored outside the deployment: declares\n`introduces_foreign_content` and confers `untrusted_input`.",
+          "type": "string",
+          "const": "source"
+        },
+        {
+          "description": "Moves content out: precluded by `untrusted_input` and `provisional`.",
+          "type": "string",
+          "const": "sink"
+        },
+        {
+          "description": "Neither: one bare row.",
+          "type": "string",
+          "const": "neutral"
+        }
+      ]
+    },
+    "Fact": {
+      "description": "A fact the listing reports about a member: a flag or a short string.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "InputField": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "optional": {
+          "description": "Left out of `required` when true.",
+          "type": "boolean",
+          "default": false
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "type"
+      ]
+    },
+    "Spec": {
+      "type": "object",
+      "properties": {
+        "auth": {
+          "description": "How the secret travels; required exactly when `secrets` is set.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Auth"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "auth_name": {
+          "description": "`header`: the header name. `query`: the parameter name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "description": {
+          "type": "string"
+        },
+        "exposure": {
+          "description": "Required for a single tool; an app sets it on each `[[expose]]`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Exposure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "operation": {
+          "description": "Default `invoke`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "secrets": {
+          "description": "Environment variable names the tool needs; at most one.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "slug": {
+          "description": "`object_id` is `tool:<slug>`; the model-facing name is the slug with\n`_` for `-` unless `name` says otherwise.",
+          "type": "string"
+        },
+        "upstream": {
+          "description": "The one host the tool may reach (`api.github.com`, `host:443`).\nAbsent for a tool that computes locally.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "description"
+      ]
+    },
+    "SpecDiscover": {
+      "type": "object",
+      "properties": {
+        "facts": {
+          "description": "The fact names the handler reports under each member's `facts`\n(`is_private`, `is_ext_shared`, ...); a rule may key only on these.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operation": {
+          "description": "The listing operation, e.g. `list`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "facts"
+      ]
+    },
+    "SpecExpose": {
+      "description": "One tool of an app package.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "exposure": {
+          "$ref": "#/$defs/Exposure"
+        },
+        "input": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/InputField"
+          }
+        },
+        "member": {
+          "description": "Whether every call names a member of `[resource]` (the row sits at the\nclass) or none does (the row sits at the object id). Default: true\nwhen `[resource]` is declared.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "The model-facing name; default `<tool name>_<operation>`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "operation": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "description",
+        "exposure"
+      ]
+    },
+    "SpecMember": {
+      "type": "object",
+      "properties": {
+        "argument": {
+          "description": "The `[input]` key (a required string) whose value is the member.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The designation label a roster row pins, e.g. `channel`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "argument"
+      ]
+    },
+    "SpecResource": {
+      "description": "`[resource]`: the external app-style shape, one class wide. See\n`ResourceDecl` in external.rs for the model; the spec is its source.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "The class every call is about one member of, e.g. `slack:channel`.",
+          "type": "string"
+        },
+        "discover": {
+          "description": "The package's listing: the `[[expose]]` operation (with `member =\nfalse`) whose result lists the members, and the facts it reports per\nmember. Becomes `[tool.resource.discover]`; the harness runs it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpecDiscover"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "member": {
+          "description": "Which argument designates the member.",
+          "$ref": "#/$defs/SpecMember"
+        },
+        "starter": {
+          "description": "Starter classes: a proposal keyed on the declared facts, which the\nconsole offers when an operator adds the package. Becomes\n`[tool.resource.starter]`; the agent never applies it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpecStarter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "class",
+        "member"
+      ]
+    },
+    "SpecStarter": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "The proposed classes, in rule order (first match wins).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpecStarterClass"
+          }
+        },
+        "default": {
+          "description": "The proposed default class; absent, an unmatched member is denied.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "SpecStarterClass": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "type": "string"
+        },
+        "name_prefix": {
+          "description": "Or: a prefix the member's reported name starts with.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "operations": {
+          "description": "The member operations this class should have rows for.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "when": {
+          "description": "Facts that must all hold (bool or string), from `[resource.discover]`.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Fact"
+          },
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "operations"
+      ]
+    }
+  }
+}

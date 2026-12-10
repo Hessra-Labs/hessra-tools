@@ -1,0 +1,589 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ObjectSystemPolicy",
+  "description": "The deployment's local ObjectSystem policy: publisher trust tiers (what CAN\nload), the per-tool roster (what SHOULD load, and with which capabilities/labels),\nagent exposure seeds, and kernel timing.\n\nUnknown fields are rejected so a stale policy still carrying retired\nsections (e.g. `[[ceiling]]`, `[[label_override]]`) fails parse loudly\ninstead of silently loading with an empty roster.",
+  "type": "object",
+  "properties": {
+    "activation_ttl_secs": {
+      "description": "Activation window in seconds: the lifetime an activated cap is tightened\nto at handout (the ≤5-min property).",
+      "type": "integer",
+      "format": "uint64",
+      "default": 300,
+      "minimum": 0
+    },
+    "agent": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AgentDef"
+      }
+    },
+    "carry_ttl_secs": {
+      "description": "How long sealed label evidence stays acceptable, in seconds: the\nlifetime of the token a `carry = \"seal\"` row signs. A stored item is\nread hours or days after it was written, so this is far longer than a\nsession context's; past it the read is refused and the writer stores\nthe item again.",
+      "type": "integer",
+      "format": "uint64",
+      "default": 2592000,
+      "minimum": 0
+    },
+    "channels": {
+      "description": "Per-channel correspondent configs carried inline (`[channels.discord]`),\nso one signed file holds everything a deployment needs. An explicit\n`--discord-config` path or `~/.hessra/channels/discord.toml` still\nworks when the section is absent.",
+      "$ref": "#/$defs/ChannelsConfig"
+    },
+    "compound_exposure": {
+      "description": "Conjunctions the deployment cares about, as sets of exposure labels.\n\nWhen a session holds every member of a set, the ObjectSystem confers the\nsynthesized compound label for it (the canonical sorted join). A\ncapability precludes the conjunction by naming that compound in its\n`precluding` list; neither member alone blocks.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/CompoundExposure"
+      }
+    },
+    "config": {
+      "description": "The `config.*` header an issued bundle carries (stamped by the\nauthority, or by `hessra-sign bundle`): which agent it is for and its\nconfig version. Absent in a hand-authored dev policy; required by\n`provision`/`update`, which refuse a bundle without one.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConfigHeader"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "context_ttl_secs": {
+      "description": "Lifetime in seconds of a session (or harness) context token.\n\nA context is renewed in place well before this elapses, so it bounds how\nlong a context may go untouched rather than how long a session may run.\nIt still matters: an expired context fails closed on every precluding\ncheck, so this must comfortably exceed the gap between two calls.",
+      "type": "integer",
+      "format": "uint64",
+      "default": 43200,
+      "minimum": 0
+    },
+    "intermediate_expiry_secs": {
+      "description": "Lifetime in seconds of the authority-minted inert intermediates the\nObjectSystem holds per capability.",
+      "type": "integer",
+      "format": "uint64",
+      "default": 3600,
+      "minimum": 0
+    },
+    "object": {
+      "description": "The authoritative roster: every object in the graph, tools included.\nOne spelling, because a tool *is* an object -- `invoker` is the axis\nthat distinguishes them, and it defaults to `model`, so an ordinary tool\nentry needs nothing extra. See [`Self::roster`].",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ObjectEntry"
+      }
+    },
+    "publisher_tier": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PublisherTier"
+      }
+    },
+    "registry": {
+      "description": "Where `hessra-agent fetch` looks for signed tool packages. Trust never\ncomes from here: a fetched package is admitted by its registration cap\nverifying against the publisher tiers above, exactly like a local one.",
+      "$ref": "#/$defs/RegistryConfig"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "AgentDef": {
+      "description": "An agent's starting exposure. Closed: `initial_exposure` defaults to\nempty, so a misspelling that was ignored would start every session clean.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "initial_exposure": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "CapDecl": {
+      "description": "One capability row. The grammar is closed: a key this build does not\nknow refuses the row, because a later key will be a condition on the\nrow (a class, an attenuator) and a condition an older agent silently\nignored would be a row that quietly stopped meaning what its author\nwrote.",
+      "type": "object",
+      "properties": {
+        "carry": {
+          "description": "Carried conferral: the row's exposure labels travel with a stored\nitem instead of being fixed in the row. `seal` on the row that\nstores: the kernel signs the session's label set, bound to the item\nand its content digest, and hands it to the object to keep beside the\ncontent. `confer` on the row that reads back: the object presents\nthat stored evidence before handout and the kernel, having verified\nit, confers the set it names. `peek` on the row that looks: the\nkernel verifies the same evidence the same way, reports the set and\nwhat conferring it would close, and confers nothing. Declared by the\nobject's manifest and matched exactly by the adopted row: a roster\nthat dropped it would turn the read into a declassifier, and one\nthat added it would wait on evidence the object never presents.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CarryMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "carry_from": {
+          "description": "Public keys whose sealed evidence a `confer` row accepts, beside this\nagent's own carry key, which is always accepted. The deployment's\nword, never a manifest's: it says whose account of a session's\nhistory this agent will take. Only on a `confer` row; a `peek` row\nhas no list and stands on the `confer` row of its class, for these\nkeys, for what precludes it, and for the labels that row confers.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "class": {
+          "description": "The class of member this row serves, for a tool whose entry classifies\nits members (`[object.classify]`). A row with a class serves exactly\nthe calls the object classifies into it; a row without one serves\nevery class but the default. Never combined with `designations`: a\nmember is named per call and attenuated onto the activation, not\nwritten into a row.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "conferring": {
+          "description": "Labels this capability adds to the holder's exposure on handout (proposed;\nthe ObjectSystem may override).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "designations": {
+          "description": "Designations pinned onto this capability **at mint**, narrowing the inert\nintermediate before any caller touches it. TOML shape:\n`designations = { namespace = \"discord\" }`.\n\nThis is the difference between binding a cap to its arguments and\n*authorizing* those arguments. Per-call designations are supplied by the\ncaller and then verified against the caller's own values, so they scope a\ncap to one invocation but constrain nothing. A pinned designation is\nchosen by the deployment: a caller that supplies a contradictory value for\nthe same label ends up with two incompatible equality checks on one cap\nand fails closed at verify, with no new check anywhere.\n\nA `BTreeMap` rather than a `Vec<Designation>` so the TOML is an inline\ntable and the mint order is deterministic.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "expose": {
+          "description": "Exposes this row to the model as a tool of its own, under the\ndeployment's name and description, with the member argument removed\nand set by dispatch: a *bound tool*. Only on a row whose class is a\nclass of one (one table entry, one id, no rule, not the default), so\nthe name means exactly one member. The row then serves the bound tool\nalone; the class tool for the operation is not offered for it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RowExpose"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "invoker": {
+          "description": "Who invokes through this row. Absent, the row serves the entry's\ninvoker (the model) and the harness alike, as every row did before\n0.12.0. `harness`: the row serves the harness alone, so the operation\nruns as the package's listing and is not offered to the model, which\nis what Add writes for the listing row (nothing held that nobody\nnamed). Only on a row at the anchor itself (a package's `list`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Invoker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operation": {
+          "type": "string"
+        },
+        "precluding": {
+          "description": "Labels of current exposure that block this capability's handout (proposed).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "resource": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "resource",
+        "operation"
+      ]
+    },
+    "CarryMode": {
+      "description": "A row's part in a carried conferral. See [`CapDecl::carry`].",
+      "oneOf": [
+        {
+          "description": "The storing row: the kernel seals the session's labels for the item.",
+          "type": "string",
+          "const": "seal"
+        },
+        {
+          "description": "The reading row: the kernel confers the labels sealed with the item.",
+          "type": "string",
+          "const": "confer"
+        },
+        {
+          "description": "The looking row: the kernel verifies the labels sealed with the item\nexactly as a reading row does, reports them, and confers nothing.",
+          "type": "string",
+          "const": "peek"
+        }
+      ]
+    },
+    "ChannelsConfig": {
+      "description": "The `[channels]` section: one optional table per channel the binary\nsupports. Typed, so a typo inside `[channels.discord]` fails at policy\nvalidation, before a bundle lands.",
+      "type": "object",
+      "properties": {
+        "discord": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscordChannelConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClassRule": {
+      "description": "One rule: a class and the condition that puts a member in it. Exactly\none of `when` and `name_prefix`.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "type": "string"
+        },
+        "fresh": {
+          "description": "How old the listing may be when this rule decides a call: `2m`,\n`90s`, `1h` (1m to 24h). Older, and the harness lists again before\ndeciding, and denies if it cannot. Absent: the listing interval\n(fifteen minutes), enforced the same way; `fresh` may be tighter or\nlooser. A call is held to the tightest bound among the rules the\nclassifier consulted, since a stale listing can make an earlier rule\nmiss as easily as a later one match.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name_prefix": {
+          "description": "A prefix the reported name must start with.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "when": {
+          "description": "Facts that must all equal the reported value.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Fact"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "class"
+      ]
+    },
+    "Classifier": {
+      "description": "How a tool's entry classifies the members its calls name: the object's\nown configuration, written by the deployment, evaluated by the object's\nin-harness half before the kernel is asked. The kernel never reads it;\nit only matches the class the object reports against the rows' `class`.\n\nTOML shape, mirroring `channels/discord.toml`:\n\n```toml\n[object.classify]\ndefault = \"unclassified\"          # optional; unlisted members land here\n[[object.classify.member]]\nclass = \"internal\"\nids = [\"C0123ABCDE\", \"C0456FGHIJ\"]\n```\n\nA member listed under a class is in that class. One not listed is in\n`default` when there is one, and otherwise in no class at all; either\nway it is served only by a row that names that class, and an entry that\nwrites none denies it. An id may appear under one class only: a table\nentry is a function, and an id under two classes is a contradiction the\noperator should see, not a question of which block came first.\n\nRules sit between the table and the default:\n\n```toml\n[[object.classify.rule]]\nclass = \"shared\"\nwhen = { is_shared = true }       # every listed fact must hold\nfresh = \"2m\"                      # optional: how old the facts may be\n\n[[object.classify.rule]]\nclass = \"vendors\"\nname_prefix = \"vendor-\"           # the other kind: trusts whoever renames\n```\n\nA rule reads what the package's listing reported about the member\n(`[tool.resource.discover]`): a `when` rule matches when every fact it\nnames equals the reported value, and a `name_prefix` rule when the\nreported name starts with the prefix. Rules are read top to bottom and\nthe first match wins; a member no table entry lists and no rule matches\nlands in the default. A fact the listing did not report never matches,\nand neither does a value of the other type (`\"false\"` is not `false`).\nDesign decision 3 of `app-objects-classes-and-members.md`: a table entry\ndelegates to nobody, a rule delegates classification to whoever controls\nthe fact upstream, and a name rule to everyone who can rename a member.",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "The class of a member no block lists. Absent: such a member has no\nclass, which the kernel denies by saying so.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "member": {
+          "description": "Table entries: a class and the member ids in it.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MemberClass"
+          }
+        },
+        "rule": {
+          "description": "Rules over reported facts, in order. Never written when empty: an\nagent before 0.11.0 refuses the key, and a bundle without rules must\nkeep loading there.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClassRule"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "CompoundExposure": {
+      "description": "A conjunction of exposure labels the deployment treats as its own label.\n\nDeclared as `[[compound_exposure]] labels = [\"a\", \"b\"]`. Order does not\nmatter: the synthesized label is the sorted join, so `[\"b\", \"a\"]` and\n`[\"a\", \"b\"]` name the same thing.",
+      "type": "object",
+      "properties": {
+        "labels": {
+          "description": "The member labels. At least two distinct labels; a one-member\nconjunction is a plain label and is rejected at load.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "labels"
+      ]
+    },
+    "ConfigHeader": {
+      "description": "The `config.*` header of an issued bundle. Both spellings parse to this:\nthe dotted root keys (`config.agent = ...`) the authority stamps so an\noperator body that opens with root-level keys is left exactly as written,\nor a `[config]` table in a hand-signed bundle.",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "description": "The agent principal, `agent:<name>`; the bundle cap is anchored here.\nIts name (without the prefix) names the bundle files and is the\ndefault `--user-id`.",
+          "type": "string"
+        },
+        "agent_type": {
+          "description": "The agent type this config was created from, when it has one.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "authority": {
+          "description": "The authority's base URL (registry, bundle refresh, enrollment).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "format_version": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        },
+        "issued_at": {
+          "type": "string",
+          "default": ""
+        },
+        "org": {
+          "description": "The issuing org's handle. Informational: `[registry]` is never derived from it.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "version": {
+          "description": "The config version. Monotonic; an agent refuses to move backwards.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "agent",
+        "version"
+      ]
+    },
+    "CorrespondentClass": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "type": "string"
+        },
+        "ids": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "class"
+      ]
+    },
+    "DiscordChannelConfig": {
+      "description": "The Discord channel's own definition of its correspondents.\n\nDeliberately *not* part of the ObjectSystem policy. The channel is the thing\nthat knows what identity means in its namespace -- a snowflake user id means\nnothing anywhere else -- so it owns the answer to *who*, and policy owns the\nanswer to *what each kind may reach*. Class names here are the deployment's\nown vocabulary; nothing in this file has an opinion about them.",
+      "type": "object",
+      "properties": {
+        "correspondent": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CorrespondentClass"
+          }
+        },
+        "default_class": {
+          "description": "Class for authors matching no block below. Omitted leaves them on the\nchannel anchor, which is how an unconfigured channel behaves.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "refusal_message": {
+          "description": "What the channel says to a correspondent it will not admit. Absent means\nno refusal object is built at all, and such a correspondent is met with\nsilence.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "Fact": {
+      "description": "A fact the listing reports about a member: a flag or a short string.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Invoker": {
+      "description": "Who decides to invoke an object: the axis that makes an object a tool.\n\nThis is the roster's word, not the code's. A type implementing\n`Tool` supplies a schema; this field decides whether the model is ever shown\nit. Where the two disagree, restriction wins: `Harness` keeps a schema-bearing\nobject out of the model's reach, and `Model` on an object with no schema is a\nstartup error rather than a silently ignored line.",
+      "oneOf": [
+        {
+          "description": "The model decides. The object is a tool: it appears in the model's tool\nlist with its schema. The default, so an ordinary tool entry says\nnothing about who invokes it.",
+          "type": "string",
+          "const": "model"
+        },
+        {
+          "description": "The harness decides. Mediated identically, never surfaced to the model.",
+          "type": "string",
+          "const": "harness"
+        }
+      ]
+    },
+    "MemberClass": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "type": "string"
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "class",
+        "ids"
+      ]
+    },
+    "ObjectEntry": {
+      "description": "A roster entry: admits one tool (by anchor object id) to the object graph\nand decides where its authoritative capability/label set comes from. The adopted\nset IS the ceiling for that tool -- a manifest capability outside it is dropped,\nand an adopted capability absent from the manifest is still issued (noted).\n\n`adopt` is the mode discriminator:\n  \"manifest\"     -- the tool's own manifest, wholesale\n  \"file:<path>\"  -- a wrapper file ([`CapManifest`] shape: `id` +\n                    `[[capability]]` blocks); relative paths resolve against the\n                    directory containing the policy file\n  \"inline\"       -- the entry's own `[[object.capability]]` blocks (an empty list\n                    is a deliberately inert tool)",
+      "type": "object",
+      "properties": {
+        "adopt": {
+          "description": "The adoption-mode discriminator (see the struct docs).",
+          "type": "string"
+        },
+        "capability": {
+          "description": "Inline capability definitions; only valid with `adopt = \"inline\"`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CapDecl"
+          }
+        },
+        "classify": {
+          "description": "How this tool classifies the members its calls name, when it fronts a\nclass (`[tool.resource]` in its manifest). The deployment's\nconfiguration of the object, like a channel's correspondent file, and\nnot a roster row: it says who is in which class; the rows say what\neach class may reach. Valid on any adoption mode. On a manifest entry\nit narrows the publisher's rows to the listed members without\nrestating labels or env; an entry that labels a class itself goes\ninline and writes rows with `class`. Only for tools: a harness object\nclassifies in its own config.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Classifier"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "env": {
+          "description": "Environment variable names this deployment lets the object's process\nsee, beyond the base set every tool gets; only valid with\n`adopt = \"inline\"`. In manifest mode the tool's own `env` proposal is\nadopted wholesale, like its capabilities; a `file:` wrapper carries\nits own `env`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "description": "The object's anchor id (e.g. \"tool:web-fetch\", \"cli:stdin\", \"llm:anthropic\").",
+          "type": "string"
+        },
+        "invoker": {
+          "description": "Who decides to invoke this object. Defaults to `model`, which makes it a\ntool; `harness` admits it to the graph without ever showing it to the\nmodel.",
+          "$ref": "#/$defs/Invoker",
+          "default": "model"
+        },
+        "settings": {
+          "description": "Settings for the object: how the harness should build it, as opposed\nto what it may do (that is `capability`). An inference\nobject's model and region, the directive channel's instructions, the\nworkspace's id and root. The loader allows the table on any entry and\nreads none of it: whether an object takes settings is its own answer\nat onboarding (`GraphObject::adopt_settings`, which refuses by\ndefault, as a package's object does: a package is configured by its\nmanifest and its adopted environment). The schema of the table\nbelongs to the object kind (`llm:bedrock` reads `model`, `region`,\n...); the loader keeps it opaque so the authority can write a key\nthis build does not know without the bundle being refused.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true,
+          "default": null
+        },
+        "source": {
+          "description": "Where the tool's signed package comes from when it is not on disk:\nthe URL or path of its `<slug>.package.tar.gz` (the sibling\n`.package.cap.toml` is fetched alongside), or `\"registry\"` to resolve\nby anchor through `[registry] endpoints`. At startup an absent package\nis fetched, verified against the publisher tiers, installed, and\nonboarded in the same start. Naming a source trusts nothing: the\npackage's registration cap still decides its tier, and a fetch that\nfails leaves the entry unclaimed with a warning.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "adopt"
+      ]
+    },
+    "PublisherTier": {
+      "description": "A publisher trust tier: which publisher keys the harness accepts tools from,\nand what exposure label(s) it confers on tools that tier signs. A trusted\ntier confers nothing (labels accepted as-is); a provisional tier confers\n`provisional`. Deployments may define more than two tiers, each with its own\nconferral -- trust tiers fall out of the exposure system, not a separate axis.\n\nThe tier set is deliberately configuration, not code: the shipped default\n`objectsystem.toml` declares the default tiers, and a policy that declares\nnone gets an empty keyring -- nothing loads. Safety is a readable config\nline, never an accident of an unread source function.\n\nClosed, like the rest of the policy: `confers` defaults to empty, so a\nmisspelled `confers` that was merely ignored would make a tier that\nconfers nothing, and unreviewed tools would load as trusted.",
+      "type": "object",
+      "properties": {
+        "confers": {
+          "description": "Labels added as an unconditional floor to every capability of a tool this tier\nsigns. Empty for a fully-trusted tier; e.g. `[\"provisional\"]`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "keys": {
+          "description": "Accepted publisher keys. Each entry is the token `builtin` (first-party\ncompiled-in tools, ephemeral per-boot key), `file:<path>` (a persisted\nlocal keypair, generated on first use; signs discovered local tools), or\na real public key string (verify-only, for externally-signed tools).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "RegistryConfig": {
+      "description": "The `[registry]` section: endpoints serving `<slug>.package.tar.gz` and its\nsibling `<slug>.package.cap.toml`. Tried in order. `http(s)://` or\n`file:///abs/dir` (offline demos and tests).",
+      "type": "object",
+      "properties": {
+        "endpoints": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RowExpose": {
+      "description": "`expose = { name = \"post_agent_notes\", description = \"...\" }` on a row:\nthe model-facing name and the operator's description, verbatim. Nothing\ndiscovered is ever added to either.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "description"
+      ]
+    }
+  }
+}

@@ -1,0 +1,535 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ToolManifest",
+  "description": "The manifest grammar is closed: a key this agent does not know is a\nrefusal, not a silent default. A `[tool.resource]` read as nothing turns a\nclass tool into a leaf whose rows name a resource the call never asks\nfor, and every call dies with \"no issued capability\"; a grammar the agent\ncannot read must say so.",
+  "type": "object",
+  "properties": {
+    "capability": {
+      "description": "Capabilities the tool requests, blessed and onboarded by the\nObjectSystem (adopted per the deployment's [[object]] roster entry). Empty\ndefaults to a single neutral capability over the tool's own object id +\noperation.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/CapDecl"
+      }
+    },
+    "input_schema": true,
+    "tool": {
+      "$ref": "#/$defs/ToolManifestInner"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "tool"
+  ],
+  "$defs": {
+    "CapDecl": {
+      "description": "One capability row. The grammar is closed: a key this build does not\nknow refuses the row, because a later key will be a condition on the\nrow (a class, an attenuator) and a condition an older agent silently\nignored would be a row that quietly stopped meaning what its author\nwrote.",
+      "type": "object",
+      "properties": {
+        "carry": {
+          "description": "Carried conferral: the row's exposure labels travel with a stored\nitem instead of being fixed in the row. `seal` on the row that\nstores: the kernel signs the session's label set, bound to the item\nand its content digest, and hands it to the object to keep beside the\ncontent. `confer` on the row that reads back: the object presents\nthat stored evidence before handout and the kernel, having verified\nit, confers the set it names. `peek` on the row that looks: the\nkernel verifies the same evidence the same way, reports the set and\nwhat conferring it would close, and confers nothing. Declared by the\nobject's manifest and matched exactly by the adopted row: a roster\nthat dropped it would turn the read into a declassifier, and one\nthat added it would wait on evidence the object never presents.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CarryMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "carry_from": {
+          "description": "Public keys whose sealed evidence a `confer` row accepts, beside this\nagent's own carry key, which is always accepted. The deployment's\nword, never a manifest's: it says whose account of a session's\nhistory this agent will take. Only on a `confer` row; a `peek` row\nhas no list and stands on the `confer` row of its class, for these\nkeys, for what precludes it, and for the labels that row confers.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "class": {
+          "description": "The class of member this row serves, for a tool whose entry classifies\nits members (`[object.classify]`). A row with a class serves exactly\nthe calls the object classifies into it; a row without one serves\nevery class but the default. Never combined with `designations`: a\nmember is named per call and attenuated onto the activation, not\nwritten into a row.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "conferring": {
+          "description": "Labels this capability adds to the holder's exposure on handout (proposed;\nthe ObjectSystem may override).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "designations": {
+          "description": "Designations pinned onto this capability **at mint**, narrowing the inert\nintermediate before any caller touches it. TOML shape:\n`designations = { namespace = \"discord\" }`.\n\nThis is the difference between binding a cap to its arguments and\n*authorizing* those arguments. Per-call designations are supplied by the\ncaller and then verified against the caller's own values, so they scope a\ncap to one invocation but constrain nothing. A pinned designation is\nchosen by the deployment: a caller that supplies a contradictory value for\nthe same label ends up with two incompatible equality checks on one cap\nand fails closed at verify, with no new check anywhere.\n\nA `BTreeMap` rather than a `Vec<Designation>` so the TOML is an inline\ntable and the mint order is deterministic.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "expose": {
+          "description": "Exposes this row to the model as a tool of its own, under the\ndeployment's name and description, with the member argument removed\nand set by dispatch: a *bound tool*. Only on a row whose class is a\nclass of one (one table entry, one id, no rule, not the default), so\nthe name means exactly one member. The row then serves the bound tool\nalone; the class tool for the operation is not offered for it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RowExpose"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "invoker": {
+          "description": "Who invokes through this row. Absent, the row serves the entry's\ninvoker (the model) and the harness alike, as every row did before\n0.12.0. `harness`: the row serves the harness alone, so the operation\nruns as the package's listing and is not offered to the model, which\nis what Add writes for the listing row (nothing held that nobody\nnamed). Only on a row at the anchor itself (a package's `list`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Invoker"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operation": {
+          "type": "string"
+        },
+        "precluding": {
+          "description": "Labels of current exposure that block this capability's handout (proposed).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "resource": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "resource",
+        "operation"
+      ]
+    },
+    "CarryMode": {
+      "description": "A row's part in a carried conferral. See [`CapDecl::carry`].",
+      "oneOf": [
+        {
+          "description": "The storing row: the kernel seals the session's labels for the item.",
+          "type": "string",
+          "const": "seal"
+        },
+        {
+          "description": "The reading row: the kernel confers the labels sealed with the item.",
+          "type": "string",
+          "const": "confer"
+        },
+        {
+          "description": "The looking row: the kernel verifies the labels sealed with the item\nexactly as a reading row does, reports them, and confers nothing.",
+          "type": "string",
+          "const": "peek"
+        }
+      ]
+    },
+    "DiscoverDecl": {
+      "description": "`[tool.resource.discover]`: the package's listing. The harness invokes\nthe named operation itself (at startup, on a timer, and when a call names\na member it has not seen) and keeps each member's id, display name and\nthe declared facts. Nothing else in the result is kept, and nothing kept\nreaches the model.\n\nThe result contract: the handler returns JSON text with a top-level\n`members` array of `{\"id\": string, \"name\"?: string, \"facts\"?: {fact:\nbool | string}}`. Other keys are the model's and are ignored.",
+      "type": "object",
+      "properties": {
+        "facts": {
+          "description": "The fact names the listing reports per member (`is_private`,\n`is_ext_shared`, ...). A rule may key only on a declared fact, and an\nundeclared one in a result is dropped.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "operation": {
+          "description": "The exposed operation that lists members; its row is at the object\nid (a listing names no member).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "facts"
+      ]
+    },
+    "ExposeDecl": {
+      "description": "One `[[tool.expose]]` block: a model-facing tool over one operation of\nthe package. Its row is the `[[capability]]` with the same operation; a\nrow at the `[tool.resource]` class makes it a member tool (every call\nnames a member through the member argument, which its schema requires),\na row at the object id makes it a tool with no member (`slack_channels`\nlists what the bot is in; nothing to designate). A single-tool manifest\nhas one implicit expose built from `[tool]` and the root `[input_schema]`\n([`ToolManifest::exposes`]). An agent before 0.8.0 refuses the key.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "input_schema": {
+          "description": "`[tool.expose.input_schema]`: this tool's arguments."
+        },
+        "introduces_foreign_content": {
+          "type": "boolean",
+          "default": false
+        },
+        "name": {
+          "description": "The model-facing tool name, unique within the package.",
+          "type": "string"
+        },
+        "operation": {
+          "description": "The operation this tool performs; the row with this operation is its.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "operation"
+      ]
+    },
+    "Fact": {
+      "description": "A fact the listing reports about a member: a flag or a short string.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "Invoker": {
+      "description": "Who decides to invoke an object: the axis that makes an object a tool.\n\nThis is the roster's word, not the code's. A type implementing\n`Tool` supplies a schema; this field decides whether the model is ever shown\nit. Where the two disagree, restriction wins: `Harness` keeps a schema-bearing\nobject out of the model's reach, and `Model` on an object with no schema is a\nstartup error rather than a silently ignored line.",
+      "oneOf": [
+        {
+          "description": "The model decides. The object is a tool: it appears in the model's tool\nlist with its schema. The default, so an ordinary tool entry says\nnothing about who invokes it.",
+          "type": "string",
+          "const": "model"
+        },
+        {
+          "description": "The harness decides. Mediated identically, never surfaced to the model.",
+          "type": "string",
+          "const": "harness"
+        }
+      ]
+    },
+    "MemberDecl": {
+      "description": "The per-call member designation of a [`ResourceDecl`].",
+      "type": "object",
+      "properties": {
+        "argument": {
+          "description": "The `input_schema` property whose string value is the member.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The designation label, e.g. `channel`. Attenuated onto the activation\nby the kernel and asserted by the tool at verify; a roster row pins\nthe same label to one value.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "argument"
+      ]
+    },
+    "Permissions": {
+      "description": "`[tool.permissions]` for a `deno` tool. Paths may use `{tool_dir}`,\n`{project_root}` and `{home}`; a relative path is under the tool's\ndirectory. Absent lists deny that whole class.",
+      "type": "object",
+      "properties": {
+        "net": {
+          "description": "Hosts (`api.example.com`, `host:443`) the process may open.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "read": {
+          "description": "Paths the process may read, beyond its own directory and the module cache.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "run": {
+          "description": "Programs the process may spawn.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "write": {
+          "description": "Paths the process may write.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ResourceDecl": {
+      "description": "`[tool.resource]`: the external form of an app-style tool, one class wide.\n\nA leaf is its own resource (`resource == anchor == object_id`). A tool\ndeclaring this table instead fronts a **class** of resources it names\n(`slack:channel`), and every call is about one **member** of the class\n(one channel), designated by one of the call's arguments. The harness\nderives the resource and the per-call designation from this declaration,\nso the kernel routes the call to the capability row for the class and\nattenuates the member onto the activation; the tool verifies the same\npair at its anchor before it runs.\n\nWhat this buys a deployment: the manifest names the class and the\ndesignation vocabulary once, at publish, without knowing any member; the\nroster then pins rows to members (`designations = { channel = \"C0123\" }`),\none row per member with its own labels, and a call designating a member\nno row pins finds no capability. The authority transcribes the class row\nas it does any other; pinning stays the deployment's keyless attenuation.\n\nOne class per tool, and the member comes from one argument: a tool whose\nresource must be *classified* from its arguments (the filesystem tool\nsorting paths into secrets, source, output) is still written in Rust\nagainst the traits.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "The class every `[[capability]]` row names, e.g. `slack:channel`.",
+          "type": "string"
+        },
+        "discover": {
+          "description": "How the harness learns the members: the exposed operation whose\nresult lists them, and the facts it reports per member. Absent, the\npackage has no listing the harness can run.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscoverDecl"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "member": {
+          "description": "Which argument designates the member a call is about.",
+          "$ref": "#/$defs/MemberDecl"
+        },
+        "starter": {
+          "description": "Classes the publisher proposes, keyed on its own facts. A proposal\nonly: the console offers it when an operator adds the package, and\nwhat the operator accepts is written into the roster's own\n`[object.classify]`. The agent validates it and never applies it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StarterDecl"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "class",
+        "member"
+      ]
+    },
+    "RowExpose": {
+      "description": "`expose = { name = \"post_agent_notes\", description = \"...\" }` on a row:\nthe model-facing name and the operator's description, verbatim. Nothing\ndiscovered is ever added to either.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "description"
+      ]
+    },
+    "StarterClass": {
+      "description": "One proposed class: a name, the condition that puts a member in it\n(exactly one of `when` and `name_prefix`), and the member operations it\nshould have rows for.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "description": "For the operator reading the proposal.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "type": "string"
+        },
+        "name_prefix": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "operations": {
+          "description": "Member operations (`read`, `post`) this class gets rows for.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "when": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Fact"
+          },
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "operations"
+      ]
+    },
+    "StarterDecl": {
+      "description": "`[tool.resource.starter]`: the publisher's starter classes. Design\ndecision 3: a rule delegates classification to whoever controls the fact\nupstream, and that delegation is the org's to make, so the publisher can\nonly propose. Labels are not part of the proposal; a starter class takes\nthe manifest's own rows for the operations it names, and the org edits\nthem where it edits every row.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "description": "The proposed classes, in rule order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StarterClass"
+          }
+        },
+        "default": {
+          "description": "The proposed default class (a member no rule matches). Absent: such\na member has no class and is denied.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolManifestInner": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "entry": {
+          "description": "For `type = \"deno\"`: the module to run, relative to the tool's\ndirectory. The harness builds the `deno run` command line itself from\n`permissions`, so the confinement is the harness's, not the author's.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "env": {
+          "description": "Environment variables the tool asks for, by name, beyond the base set\nevery tool gets (see [`BASE_ENV`]). A proposal, exactly like the\n`[[capability]]` blocks: the roster entry's `adopt` mode decides what\nthe process actually receives, and values come from the harness's own\nenvironment at spawn time, or from `[secrets]` in the state file when\na name is not set there. Nothing else is inherited.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "env_hints": {
+          "description": "`[tool.env_hints]`: for a name in `env`, one line on how the operator\nobtains the value. The agent prints it with the startup WARNING for\nan adopted name that is set nowhere, next to the `secret set` command.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "expose": {
+          "description": "`[[tool.expose]]`: the model-facing tools of a package that has more\nthan one. Each is one object on the package's anchor with its own\nname, operation, description, schema and foreign-content flag; the\nobject id, entry, env, permissions and `[tool.resource]` are shared.\nEmpty for a single-tool package, whose one tool is `[tool]` itself.\nSee [`ExposeDecl`].",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExposeDecl"
+          }
+        },
+        "introduces_foreign_content": {
+          "description": "Whether the tool returns content authored outside the deployment (a\nthird-party document, an external API's data). See\n`GraphObject::introduces_foreign_content`: declaring it confers nothing,\nbut lets the startup cross-check catch a foreign-content tool whose\ncapabilities label none of it. `None` reads as false; it is an\n`Option` so a package with `[[tool.expose]]`, where the flag belongs\nto each expose, can be refused for setting it here.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "type": "string"
+        },
+        "object_id": {
+          "type": "string"
+        },
+        "operation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "description": "For `type = \"deno\"`: what the process may reach. Everything not listed\nis denied by Deno (`--no-prompt`), on top of the environment rule.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Permissions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resource": {
+          "description": "`[tool.resource]`: the tool fronts a class of resources it names and\nis not its own resource. Absent for a leaf. See [`ResourceDecl`].",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResourceDecl"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "$ref": "#/$defs/ToolType"
+        },
+        "version": {
+          "description": "An informational version string (`1.2.0`), shown in reports and sent\nin the heartbeat. Identity stays the package digest; this never\ndecides anything.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type",
+        "object_id"
+      ]
+    },
+    "ToolType": {
+      "oneOf": [
+        {
+          "description": "An author-written command run under `sh -c`. Environment-isolated\nonly: no file or network confinement beyond what the command does.",
+          "type": "string",
+          "const": "subprocess"
+        },
+        {
+          "description": "A POST to `endpoint`. The tool's own verification is the enforcement.",
+          "type": "string",
+          "const": "http"
+        },
+        {
+          "description": "A Deno module the harness launches with permissions derived from the\nmanifest's `[tool.permissions]`.",
+          "type": "string",
+          "const": "deno"
+        },
+        {
+          "description": "An object compiled into the agent, whose manifest is compiled in\nwith it (`harness::builtin`). Never a manifest on disk or in a\npackage: the code such a manifest describes is the binary reading it.",
+          "type": "string",
+          "const": "builtin"
+        }
+      ]
+    }
+  }
+}

@@ -4,13 +4,20 @@ The source of the tools on the public `hessra/hessra` registry, and the worked e
 
 ## New here
 
+If you want to know why Hessra has the shape it has, start at https://hessra.net/docs. That is the explanation, written for a person.
+
+What is in this repository is the reference, written to build from:
+
 - [docs/guide/overview.md](docs/guide/overview.md): the model in one page
 - [docs/guide/quickstart.md](docs/guide/quickstart.md): install, enroll, run, then build and publish a first tool
 - [docs/guide/tool-authoring.md](docs/guide/tool-authoring.md): the reference for building tools
+- [docs/guide/writing-policy.md](docs/guide/writing-policy.md): the policy file
+- [docs/guide/operating-agents.md](docs/guide/operating-agents.md): enrollment, agent types, running as a service
+- [docs/guide/registries.md](docs/guide/registries.md): publish, review, bless, subscribe
 - [docs/guide/troubleshooting.md](docs/guide/troubleshooting.md): what each error means
 - [AGENTS.md](AGENTS.md): the short version for a coding agent working in this repo
 
-The guide is the output of `hessra-agent docs`, so the installed binary prints the same text for its own version.
+The guide is the output of `hessra-agent docs --out`, so the installed binary prints the same text for its own version, and `docs/guide/llms.txt` indexes it. The same reference for the latest release is served at https://control.hessra.net/llms.txt.
 
 ## The tools
 

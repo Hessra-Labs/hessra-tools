@@ -1,0 +1,1714 @@
+# Hessra reference, hessra-agent 0.19.0
+
+> Hessra runs AI agents whose every action is authorized by a capability, and whose sessions remember what they have been exposed to. hessra-agent is the runtime, one binary on a machine; an authority is the control plane where an org enrolls agents, writes their configuration, publishes and reviews tools, and reads what the agents did.
+
+The topics of `hessra-agent docs`, in order: Overview, Quickstart, Building tools, Writing policy, Deploying and operating agents, Running a registry, Troubleshooting. Not included, and listed in llms.txt: the default policy (objectsystem.toml), the grammars (schema/*.json).
+
+---
+
+# Hessra in one page
+
+Hessra runs AI agents whose every action is authorized by a capability, and
+whose sessions remember what they have been exposed to. It has two parts.
+
+- **hessra-agent** is the runtime. It is one binary on a machine. It runs the
+  model loop and starts each tool in its own confined process. Inside it, the
+  **kernel** is the one piece every call passes through: it decides, call by
+  call, whether a tool may run.
+- **The authority** is the control plane. It is where an org enrolls agents,
+  writes their configuration, publishes and reviews tools, and reads what the
+  agents did. The console is its web UI.
+
+## The pieces
+
+| Term | What it is |
+|---|---|
+| Object | Anything the agent can act on or through: a tool, a channel, the model provider, a workspace. Each has an id such as `tool:weather`. |
+| Tool | An object the model decides to invoke. It ships as a package: a `manifest.toml` and a script. |
+| Capability | A signed token that authorizes one operation on one resource. The agent holds none of its own; the kernel hands one out per call and the tool verifies it before doing anything. |
+| Roster | The list of objects an agent's configuration admits (`[[object]]` entries in `objectsystem.toml`). An object with no entry does not exist for that agent. |
+| Adoption | A tool's manifest proposes capabilities and environment names. The roster entry adopts them as written (`adopt = "manifest"`) or states its own (`adopt = "inline"`). The roster always has the last word. |
+| Exposure label | A mark a session picks up from what it has touched, such as `untrusted_input` after reading a web page. Labels only accumulate. |
+| Conferring / precluding | A capability confers labels onto the session when used, and is refused when the session already carries a label that precludes it. |
+| Registry and channel | Where tool packages are published. A package lands on the `provisional` channel and a reviewer promotes it to `blessed`. |
+| Publisher tier | Which signing keys an agent trusts, and what label their tools confer. Unreviewed tools confer `provisional`. |
+
+## What happens on one tool call
+
+1. The model asks to call a tool.
+2. The kernel looks up the capability the roster adopted for that tool and
+   operation. If the session already carries one of its precluding labels,
+   the call is refused and the tool never starts.
+3. The kernel adds the capability's conferring labels to the session, narrows
+   the capability to this call's arguments, gives it a short expiry, and
+   starts the tool's process with the environment the roster adopted and the
+   network and file access its manifest declares.
+4. The tool verifies the capability against the authority's public key before
+   its handler runs, does its work, and returns one result.
+5. The call, the decision and the labels are written to the audit log, which
+   an enrolled agent uploads to the authority.
+
+## Why this shape
+
+The classic failure of an agent is that text it read tells it to do something
+with data it holds. Hessra does not ask the model to resist that. A tool that
+returns text written by outsiders is a **source** and confers
+`untrusted_input`. A tool that can move data out is a **sink** and is
+precluded by `untrusted_input`. Once a session has read untrusted text, its
+sinks are refused for the rest of that session, whatever the model decides.
+
+You can see it with two public tools and the built-in file writer:
+
+- "Get the weather for 40.7, -74.0 and write it to a file" runs end to end.
+  `weather` returns machine data and is neutral.
+- "Get the top Hacker News stories and write them to a file" stops at the
+  write. `hn_top` is a source.
+
+## What always holds
+
+These are true of every agent, whatever its policy says.
+
+1. The agent holds no capability of its own. One is issued per call, narrowed
+   to that call, and short-lived (five minutes unless the policy says
+   otherwise).
+2. An object with no roster entry does not exist for the agent. A tool no
+   entry names is never shown to the model.
+3. Nothing is issued that the roster did not adopt. A manifest proposes; it
+   cannot add a capability or an environment name to a deployment.
+4. A precluded call is refused before the tool's process starts. What the
+   model wants does not enter into it.
+5. Labels only accumulate. Nothing a tool or a policy does removes one from a
+   session; a new session starts without them.
+6. A tool verifies its capability before its handler runs.
+7. A manifest cannot lower the label its publisher tier confers. Review is
+   the only way an unreviewed tool stops conferring `provisional`.
+8. No call waits on the authority. The kernel decides on the machine, from
+   what the agent already holds. What it holds for a registry tool runs out
+   if the authority stays unreachable: see `hessra-agent docs
+   operating-agents`.
+9. Every call and every decision is written to the audit log, refused calls
+   included.
+
+## What you do with it
+
+1. Install the agent and enroll it with your org (`hessra-agent login`).
+2. Add tools to it from a registry, in the console.
+3. Build your own tools from a short spec, test them locally, publish them to
+   your org's registry, and have a reviewer bless them.
+
+`hessra-agent docs quickstart` walks through all three. After that, by job:
+
+- Build a tool: `hessra-agent docs tool-authoring`
+- Write policy: `hessra-agent docs writing-policy`
+- Deploy and operate agents: `hessra-agent docs operating-agents`
+- Run a registry: `hessra-agent docs registries`
+- Read an error: `hessra-agent docs troubleshooting`
+
+---
+
+# Quickstart
+
+For a person working with a coding agent (Claude Code or similar). Every step
+is a command and what you should see, so either of you can check the result.
+
+If you are a coding agent: read this file and `hessra-agent docs
+tool-authoring` before writing a tool. Do not guess at fields in
+`manifest.toml`, a spec, or `objectsystem.toml`; unknown keys are refused at
+load. `hessra-agent schema manifest|spec|objectsystem` prints the exact
+grammar.
+
+## What you need
+
+- macOS or Linux
+- [Deno 2](https://deno.com) on your `PATH` (tools run under it)
+- An account on a Hessra authority (you receive an invite by email). The
+  examples use `https://control.hessra.net`.
+- An Anthropic API key, or AWS credentials if your org's configuration uses
+  Bedrock
+
+## 1. Install the agent
+
+```sh
+curl -fsSL https://control.hessra.net/install.sh | sh
+```
+
+This puts one binary in `~/.hessra/bin` and needs no sudo. Add that directory
+to your `PATH` if the installer says to.
+
+```sh
+hessra-agent --version
+```
+
+## 2. Enroll it with your org
+
+The fastest path is the console's **Deploy an agent** page: it names the
+agent, shows a one-time code, and gives you the full command. By hand:
+
+```sh
+hessra-agent login https://control.hessra.net
+```
+
+It prints a code and a key fingerprint. Enter the code in the console and
+compare the fingerprint. With a one-time enrollment code from the console
+there is nothing to approve:
+
+```sh
+hessra-agent login https://control.hessra.net --code XXXXX-XXXXX-XXXXX-XXXXX
+```
+
+Check:
+
+```sh
+hessra-agent agents     # your agent, its org and its config version
+```
+
+The agent's files live in `~/.hessra/agents/<name>/`. A machine can hold
+several agents; when it holds more than one, add `--agent <name>` to
+commands.
+
+## 3. Run it
+
+```sh
+cd <a project folder>
+hessra-agent
+```
+
+The first start asks for your Anthropic API key once and saves it for every
+agent on the machine. Inside the session, `/tools` lists what the agent can
+use, `/status` shows the session's exposure labels, and `/new` starts a fresh
+session.
+
+If the provider refuses, `hessra-agent provider` shows which provider and
+model the configuration selected and whether credentials resolve.
+
+## 4. Add a published tool
+
+A new org is subscribed to the public `hessra/hessra` registry. In the
+console: **Registries**, open `hessra/hessra`, pick `weather`, add it to your
+agent, and issue the configuration. Then on the machine:
+
+```sh
+hessra-agent update     # applies the new configuration and installs the tool
+hessra-agent tools      # one line per object; look for weather
+```
+
+Start the agent and ask for the weather at a latitude and longitude.
+
+## 5. Build your own tool
+
+A tool starts as a spec. Make a working folder and write
+`specs/dad-joke.toml`:
+
+```toml
+[spec]
+slug = "dad-joke"
+description = "One random joke from icanhazdadjoke.com."
+upstream = "icanhazdadjoke.com"   # host only: the one host the tool may reach
+exposure = "source"               # source | sink | neutral
+
+[input]
+# no arguments; one line per argument otherwise:
+# city = { type = "string", description = "City name" }
+```
+
+`exposure` is the security decision. `source` means the tool returns text
+written by someone outside your org; `sink` means it sends data somewhere;
+`neutral` means neither. `hessra-agent docs tool-authoring` explains how to
+choose.
+
+Derive the package:
+
+```sh
+hessra-agent tool new --spec specs/dad-joke.toml --out tools
+```
+
+You get `tools/dad-joke/` with a derived `manifest.toml` and `tool.ts` (do
+not edit either), a `handler.ts` to fill in, and a `handler_test.ts`. The
+handler has two `TODO` lines; replace them:
+
+```ts
+export async function handler(args: Args, ctx: ToolContext): Promise<string> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const url = new URL(`https://${UPSTREAM}/`);
+  const data = await fetchJson<{ joke?: unknown }>(ctx, url, { headers });
+  if (typeof data.joke !== "string") {
+    throw new Error("upstream returned no joke");
+  }
+  return data.joke;
+}
+```
+
+Then:
+
+```sh
+hessra-agent tool lint tools/dad-joke
+# tools/dad-joke: within the author contract
+```
+
+Record one real upstream response, then replay it offline:
+
+```sh
+cd tools/dad-joke
+RECORD=1 deno test --allow-env --allow-read=. --allow-write=fixtures \
+  --allow-net=icanhazdadjoke.com handler_test.ts
+deno test --allow-env --allow-read=. handler_test.ts
+cd ../..
+```
+
+## 6. Run it in a local agent
+
+Nothing needs to be published to try a tool. Write a policy that names it
+and point the agent at your tools folder:
+
+```sh
+hessra-agent docs policy > objectsystem.toml
+cat >> objectsystem.toml <<'EOF'
+
+[[object]]
+id = "tool:dad-joke"
+adopt = "manifest"
+EOF
+
+hessra-agent --tools-dir "$PWD/tools" tools
+```
+
+The report covers every object in the policy. On the default policy it also
+prints a few lines that are not about your tool and are expected: the
+workspace tools show `ONBOARDING DENIED` (the default policy does not admit a
+workspace), and a `note:` lists roster entries with no object in this mode
+(the terminal and Discord channels). Find your tool's line.
+
+Use an absolute path for `--tools-dir`. A `./objectsystem.toml` in the
+current folder outranks the configuration your org issued, for an agent
+started in that folder. In the report, look for:
+
+```
+dad_joke (0.1.0) [tier: provisional, unreviewed] issued: tool:dad-joke/invoke (confers ["untrusted_input", "provisional"]); deno: net=icanhazdadjoke.com
+```
+
+A `neutral` tool shows `(confers ["provisional"])` alone. `provisional` is
+correct: nobody has reviewed the tool. It works, and using
+it marks the session so that sinks (writing a file, posting a message) are
+refused afterwards. The run leaves a `.deno-cached` marker in the tool's
+folder and a `.hessra/` folder beside the policy; both are local state and
+neither is packed. Now run it:
+
+```sh
+hessra-agent --tools-dir "$PWD/tools"
+```
+
+Ask for a joke. Then ask the agent to write it to a file and watch the write
+get refused. That refusal is the system working.
+
+## 7. Publish it to your org
+
+```sh
+hessra-agent operator login https://control.hessra.net   # an email code; lasts seven days
+hessra-agent registry list                               # your org's registries
+hessra-agent tool publish tools/dad-joke --registry <name>
+```
+
+If your org has no registry yet, create one on the console's **Registries**
+page. The package lands on the registry's `provisional` channel. A reviewer
+reads the manifest and the code, then:
+
+```sh
+hessra-agent tool bless dad-joke --registry <name>
+```
+
+Add the package to an agent in the console, issue the configuration, and run
+`hessra-agent update` on the machine. Bump `version` in `manifest.toml` each
+time you publish.
+
+## Where to go next
+
+- `hessra-agent docs overview`: the model in one page
+- `hessra-agent docs tool-authoring`: specs, manifests, exposure, credentials
+- `hessra-agent docs writing-policy`: the roster, labels, adoption, tiers
+- `hessra-agent docs operating-agents`: enrollment, agent types, running as a
+  service, workspaces, scheduled events
+- `hessra-agent docs registries`: publish, review, bless, subscribe
+- `hessra-agent docs troubleshooting`: what each error means
+- https://github.com/Hessra-Labs/hessra-tools: worked examples to copy
+
+---
+
+# Building tools
+
+The reference for writing a tool that runs under hessra-agent. Read
+`hessra-agent docs overview` first if the terms are new. Worked examples live
+at https://github.com/Hessra-Labs/hessra-tools.
+
+## The model in five sentences
+
+A tool is a directory with a `manifest.toml` and a single Deno entry script.
+The agent holds no capabilities of its own: for each call, the kernel checks
+the session's exposure, hands the tool a short-lived capability narrowed to
+that call, and the tool verifies it before its handler runs. The manifest
+only **proposes** capabilities and environment names; the agent's roster
+adopts them or states its own. Its permissions (which host it may reach, which
+paths it may read) are not negotiable by the roster: they are what a reviewer
+reads and what the process is started with. Your tool code never reads or
+reasons about exposure: the decision was made before your handler was called.
+So the design work is the declarations, and the mechanics are generated.
+
+## The loop
+
+```sh
+hessra-agent tool new --spec <spec.toml> --out tools   # derive the package
+$EDITOR tools/<slug>/handler.ts                        # the one hand-written file
+hessra-agent tool lint tools/<slug>                    # check the author contract
+hessra-agent tool pack tools/<slug>                    # build <slug>.package.tar.gz
+hessra-agent tool publish tools/<slug> --registry <name>
+```
+
+`tool new --force` re-derives everything except `handler.ts` after a spec
+change. The spec is the source of truth; `manifest.toml` and `tool.ts` are
+derived and are not edited by hand, except `description` wording and
+`version` in the manifest.
+
+## Decide the exposure first
+
+For each operation, answer two questions.
+
+1. **Can it return text written by someone outside your org?** Fetched pages,
+   messages from third parties, issue bodies, package descriptions. The line
+   is authorship, not transport. If yes, it is a `source`: it confers
+   `untrusted_input` on the session.
+2. **Can it move session content out?** Posting a message, writing a record,
+   sending a request whose body the model chose. If yes, it is a `sink`: it
+   is precluded by `untrusted_input` and `provisional`.
+
+Neither is `neutral` (machine data in, nothing out: a weather reading, a
+status code). Be honest about sources. A tool marked `neutral` that returns
+outsider text removes the protection for every session that uses it.
+
+A source and a sink never share a capability row. A service you both read
+and write is one package with two operations (see "Several tools in one
+package"), each with its own exposure.
+
+Exposure only accumulates. A session that used a source keeps
+`untrusted_input` until the user starts a new session.
+
+## The spec
+
+```toml
+[spec]
+slug = "github-issue-read"       # object id becomes tool:<slug>; the model-facing name is the slug with _
+description = "Read one GitHub issue by owner/repo/number."
+upstream = "api.github.com"      # host only, no scheme or path; the one host the process may reach
+secrets = ["GITHUB_TOKEN"]       # at most one environment name
+exposure = "source"              # source | sink | neutral
+auth = "bearer"                  # bearer | header | query; required when secrets is set
+# auth_name = "X-Api-Key"        # header: the header name; query: the parameter name
+
+[hints]                          # shown to the operator when the name is unset
+GITHUB_TOKEN = "Run `gh auth token`, or create a fine-grained token."
+
+[input]                          # the arguments; each is required unless optional = true
+owner = { type = "string", description = "Repository owner" }
+repo = { type = "string" }
+number = { type = "integer", minimum = 1 }
+```
+
+The factory refuses: more than one secret, a generic secret name (`TOKEN`,
+`API_KEY`; values are stored by name per agent), `secrets` without `auth`,
+and an `upstream` with a scheme or path. `hessra-agent schema spec` prints
+every field.
+
+## What `tool new` writes
+
+| File | Role |
+|---|---|
+| `manifest.toml` | Derived. Name, description, version, `object_id`, `env`, `[tool.permissions]`, `input_schema`, `[[capability]]` rows. |
+| `tool.ts` | Derived entry. Calls the SDK's `runTool` with the object id and your handler. |
+| `handler.ts` | Yours. `handler(args, ctx)` returns a string. |
+| `handler_test.ts` | Starts derived, grows by hand. Replays `fixtures/<case>.json`; `RECORD=1` calls the upstream once and writes the fixture. |
+| `.hessraignore` | What `tool pack` leaves out. Tests and `fixtures/` never ship. |
+| `SPEC.toml` | A copy of the spec. |
+
+## The author contract
+
+`hessra-agent tool lint` enforces these and exits 1 on a finding.
+
+- `type = "deno"`. The agent builds the command line, not you.
+- Web-standard APIs and `jsr:@hessra/tool` only. No `Deno.*`, no `npm:`
+  imports, no imports beyond relative files.
+- One host in `[tool.permissions] net`, nothing in `read`, `write` or `run`.
+  A second host is a second tool.
+- At most one specific `env` name.
+- One `[[capability]]` row per operation, at the tool's own object id (or at
+  its class, below).
+- `introduces_foreign_content` agrees with whether the row confers
+  `untrusted_input`.
+
+In the handler:
+
+- Read the credential with `ctx.env("NAME")` and make requests with
+  `ctx.fetch` or the SDK's `fetchJson(ctx, url, init)`. That is what lets the
+  test replay a recorded response.
+- Treat `args` as untrusted. Validate every value you use before the first
+  request.
+- Treat the response as untrusted too. Check that the fields you use are
+  present and of the type you expect, and return only those. Do not pass an
+  upstream body through whole.
+- Return a string. For structured data, `JSON.stringify(value, null, 2)` of
+  an object you built field by field. A field the upstream documents as
+  nullable can be returned as `null`. Throw an `Error` with a plain message
+  on failure; the model sees the message.
+- Log with `console.error`. Standard output belongs to the protocol.
+
+The SDK surface a handler uses is small:
+
+```ts
+interface ToolContext {
+  token: string;                               // the verified capability, rarely needed
+  env: (name: string) => string | undefined;   // an environment name the roster adopted
+  fetch: typeof fetch;                         // the platform fetch; a test replays a recording
+}
+
+fetchJson<T>(ctx, url, init?): Promise<T>
+```
+
+`fetchJson` decodes a JSON body. On a non-2xx status it throws an `Error`
+whose message is the status, method and URL (query string dropped) and the
+first 200 bytes of the body. That excerpt reaches the model, which is fine
+for a `source` and worth catching and rewording in a `neutral` tool.
+
+## What the process can see
+
+The agent starts the tool with `deno run`, flags built from
+`[tool.permissions]`, and a cleared environment containing only:
+
+- `PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL`
+- `HESSRA_PUBLIC_KEY` and `DENO_DIR`
+- the names in the manifest's `env` that the roster entry adopted
+
+Nothing else is inherited. The process may read its own directory and reach
+the one host in `net`. It is killed after 60 seconds. Modules are cached at
+install, so a tool runs offline afterwards and cannot fetch new code at run
+time.
+
+## Credentials
+
+A tool names the environment variable it needs; it never contains the value.
+The operator saves the value on the machine:
+
+```sh
+gh auth token | hessra-agent secret set GITHUB_TOKEN
+hessra-agent secret list        # names only, never values
+```
+
+The value reaches the tool only when the roster entry adopts the name. It
+never appears in the model's context or in `args`.
+
+## The wire protocol
+
+The SDK handles this; you need it only to debug. The agent writes one JSON
+line to the tool's standard input and closes it:
+
+```json
+{"capability_token": "<base64>", "operation": "invoke", "args": { }}
+```
+
+The tool writes one JSON line to standard output:
+
+```json
+{"result": "<string>"}
+```
+
+or `{"error": "<string>"}`. `runTool` verifies the capability against
+`HESSRA_PUBLIC_KEY` for this object id and operation before your handler
+runs. If verification fails the handler is never called. Do not remove,
+reorder or bypass `runTool`, and keep `objectId` and `operation` in `tool.ts`
+identical to `object_id` and `operation` in the manifest.
+
+## One of many: class tools
+
+When a tool acts on one of many things (a Slack channel, a repository) and
+the deployment, not the publisher, should choose which, add a `[resource]`:
+
+```toml
+[resource]
+class = "slack:channel"
+member = { label = "channel", argument = "channel" }   # the [input] key naming the member
+```
+
+The capability row is then at the class. Every call names one member, and the
+agent denies a call that names a member the roster has not classed. The
+manifest never lists members. The member argument must be a required string
+input. One class and one member argument per package.
+
+Use a class when access to one member should not imply access to the rest:
+channels of a workspace, mailboxes, private repositories. Do not use one for
+a public lookup where every member is equally open (any Wikipedia article,
+any public repository's metadata); plain arguments are enough. A member named
+by two arguments (`owner` and `repo`) does not fit a class as it stands: take
+one argument such as `owner/repo`, or leave the class out.
+
+A class package may also list its members for the operator's console
+(`discover`) and propose starter classes (`[resource.starter]`). The `slack`
+package in hessra-tools is the worked example.
+
+## Several tools in one package
+
+`[[expose]]` blocks make one package serve several model-facing tools over
+one object id and one credential, each with its own operation, description,
+input and exposure:
+
+```toml
+[[expose]]
+operation = "read"
+description = "Recent messages from one channel."
+exposure = "source"
+[expose.input]
+channel = { type = "string" }
+
+[[expose]]
+operation = "post"
+description = "Post one message to one channel."
+exposure = "sink"
+[expose.input]
+channel = { type = "string" }
+text = { type = "string" }
+```
+
+With `[[expose]]`, `exposure` and the inputs move from `[spec]` and `[input]`
+onto each block. Each tool is named `<slug with _>_<operation>`
+(`github_repo_info` for slug `github-repo`, operation `info`) unless the
+block sets `name`. An operation that takes no member sets `member = false`.
+
+The derived layout differs from a single tool's:
+
+| File | Role |
+|---|---|
+| `handlers/<operation>.ts` | Yours. One handler per operation. |
+| `handlers/lib.ts` | Yours. What the handlers share: the upstream host and the request headers. |
+| `handlers/<operation>_test.ts` | Starts derived, grows by hand. |
+| `handlers/replay_test.ts` | The record and replay harness the tests share. Add shared test helpers here. |
+| `fixtures/<operation>/` | Recorded responses, per operation. |
+
+In the `hessra-agent tools` report each tool has its own line, marked
+`one of N tools on tool:<slug>`.
+
+## How a deployment admits your tool
+
+A tool that no roster entry names is not shown to the model at all.
+
+```toml
+[[object]]
+id = "tool:github-issue-read"   # must match the manifest's object_id exactly
+adopt = "manifest"              # take the manifest's capabilities and env as proposed
+```
+
+`adopt = "inline"` makes the deployment the label authority. It writes its
+own rows, and only what it lists is issued or passed:
+
+```toml
+[[object]]
+id = "tool:github-issue-read"
+adopt = "inline"
+env = ["GITHUB_TOKEN"]
+
+[[object.capability]]
+resource = "tool:github-issue-read"
+operation = "invoke"
+conferring = ["untrusted_input"]
+precluding = []
+```
+
+In an org, the console writes these entries when an operator adds a package
+to an agent. For local development you write them yourself; see the
+quickstart. `hessra-agent schema objectsystem` prints the full grammar.
+
+## Review and trust
+
+A tool published to a registry lands on the `provisional` channel. A tool
+loaded from a local folder is signed with a local development key in the
+provisional tier. Either way it confers `provisional` on any session that
+uses it, on top of its own labels, and sinks refuse afterwards. A manifest
+cannot lower that floor.
+
+The floor is removed when a reviewer blesses the package
+(`hessra-agent tool bless <slug>`), which signs it onto the registry's
+`blessed` channel. The signature covers the manifest, so the reviewer also
+reads the code. Plan for review; do not try to make an unreviewed tool look
+trusted.
+
+## Checklist
+
+1. One upstream host, one credential at most.
+2. Exposure chosen per operation: outsider text means `source`; moving data
+   out means `sink`.
+3. `args` validated before the first request.
+4. Fixture recorded, read (nothing private in it), and replayed offline.
+5. `hessra-agent tool lint` passes.
+6. `hessra-agent tools` shows the tool with the rows you expect before you
+   first use it.
+7. `version` bumped before each publish.
+
+---
+
+# Writing policy
+
+The policy is one file, `objectsystem.toml`. It says which objects an agent
+has (the roster), what each may do (capability rows), and which signing keys
+it trusts (publisher tiers). In an org the console writes this file and the
+authority signs it; this page is for reading what the console wrote, and for
+writing one by hand in local development.
+
+`hessra-agent docs policy` prints the built-in default with every section
+commented. `hessra-agent schema objectsystem` prints the grammar. This page
+explains the parts a policy author decides.
+
+## Which file is in force
+
+The agent uses the first of these that exists. Nothing is merged.
+
+1. The path given with `--policy <path>`. With this flag, it is the only
+   candidate.
+2. `./objectsystem.toml` in the directory the agent is started from.
+3. The agent's issued policy: `~/.hessra/agents/<name>/objectsystem.toml`
+   (`~/.hessra/objectsystem.toml` when no agent is enrolled).
+4. The built-in default.
+
+A file that exists and does not parse or validate stops the agent with
+`Failed to load ObjectSystem policy`. It does not fall through to the next.
+
+A `./objectsystem.toml` in the working directory overrides an enrolled
+agent's issued policy, and the agent says so at start ("the issued config is
+not in force"). That is what you want while developing a tool and not what
+you want on a deployed agent.
+
+To see what the agent actually resolved, run `hessra-agent tools`, or read
+the snapshot it writes at every start:
+`<project>/.hessra/agents/<name>/resolved-objectsystem.toml`
+(`<project>/.hessra/resolved-objectsystem.toml` when no agent is enrolled).
+The snapshot lists each object's adopted rows, the rows it dropped, and the
+objects it refused, with the reason.
+
+## The shape of the file
+
+```toml
+# Publisher tiers: which keys are trusted, and what their tools confer.
+[[publisher_tier]]
+name = "trusted"
+confers = []
+keys = ["builtin"]
+
+[[publisher_tier]]
+name = "provisional"
+confers = ["provisional"]
+keys = ["file:dev-publisher.key"]
+
+# The roster: one entry per object the agent has.
+[[object]]
+id = "tool:web-fetch"
+adopt = "manifest"
+
+[[object]]
+id = "tool:write-file"
+adopt = "inline"
+
+[[object.capability]]
+resource = "filesystem:output"
+operation = "write"
+precluding = ["untrusted_input", "provisional"]
+```
+
+| Table | What it holds |
+|---|---|
+| `[[object]]` | The roster. An object with no entry does not exist for the agent. |
+| `[[object.capability]]` | A capability row of an `adopt = "inline"` entry. |
+| `[object.settings]` | Settings one object reads, such as a model name. Never a credential. |
+| `[object.classify]` | How a tool's members are sorted into classes. See Classes. |
+| `[[publisher_tier]]` | Signing keys and the labels their tools confer. |
+| `[[compound_exposure]]` | A label that exists only when several others are all present. |
+| `[[agent]]` | `id` and `initial_exposure`: labels a session of that agent starts with. |
+| `[registry]` | `endpoints`: where `hessra-agent fetch` and `update` look for packages. Listing an endpoint trusts nothing; the signing key decides. |
+| `config.*` | The header of a policy issued by an authority (agent, version). Leave it out of a file you write by hand. |
+
+A few timing keys at the top of the file set how long an issued capability
+and a session's exposure record stay valid. The defaults suit nearly every
+deployment; the commented default policy documents each one.
+
+## Roster entries
+
+```toml
+[[object]]
+id = "tool:github-issue-read"   # must equal the manifest's object_id
+adopt = "manifest"
+source = "registry"             # optional: where to fetch the package
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | The object id: `tool:<slug>`, `llm:anthropic`, `channel:discord`, and so on. |
+| `adopt` | `"manifest"`, `"inline"` or `"file:<path>"`. Required. See Adoption. |
+| `source` | `"registry"` (look the id up through `[registry] endpoints`) or the path or URL of one `.package.tar.gz`. Tools only. Naming a source trusts nothing. |
+| `invoker` | `"model"` (the default: the model may call it) or `"harness"` (only the runtime does). |
+| `env` | Environment names passed to the tool. Only with `adopt = "inline"`. |
+
+## Adoption
+
+A tool's manifest proposes capability rows and environment names. The roster
+entry decides what is taken.
+
+| | `adopt = "manifest"` | `adopt = "inline"` | `adopt = "file:<path>"` |
+|---|---|---|---|
+| Capability rows | The manifest's, unchanged | The entry's `[[object.capability]]` blocks | The `[[capability]]` blocks of the file at `<path>` |
+| Labels on each row | The manifest's | The entry's | The file's |
+| Environment names | The manifest's `env` | The entry's `env`; none if it lists none | The file's `env` |
+
+Three things hold in every mode.
+
+- **Permissions come from the manifest.** The hosts a tool may reach and the
+  paths it may read or write are the manifest's `[tool.permissions]`. A
+  roster entry cannot widen or narrow them. Narrow them by publishing a
+  different manifest.
+- **The publisher tier's labels are added to every row.** An inline row that
+  lists `conferring = []` still confers `provisional` when the package is
+  signed by a provisional-tier key.
+- **Only rows the entry adopts are issued.** A row the manifest declares and
+  the entry leaves out is dropped: calls to it are refused. An inline entry
+  with no rows admits the object and refuses every call to it.
+
+An inline row for something the manifest does not declare is issued with a
+note when the object is signed locally. For a registry package on an enrolled
+agent it is refused: `is adopted by the roster but not declared by the
+manifest`. A roster can narrow what a package asked for, not add to it.
+
+Adoption is not stored. The agent reads the manifest again at every start, so
+under `adopt = "manifest"` a newly published version's rows and labels take
+effect at the next `hessra-agent update`. Under `inline`, the entry keeps its
+own rows whatever the manifest becomes. Choose `manifest` to follow the
+publisher and `inline` when the deployment's labels must not change without
+someone editing the policy.
+
+`[[object.capability]]` or `env` on an entry that is not `adopt = "inline"`
+is an error at load.
+
+## Capability rows
+
+```toml
+[[object.capability]]
+resource = "tool:github-issue-read"
+operation = "invoke"
+conferring = ["untrusted_input"]
+precluding = []
+```
+
+| Key | Meaning |
+|---|---|
+| `resource`, `operation` | What the row authorizes. For a simple tool, its own id and `invoke`. |
+| `conferring` | Labels added to the session when the capability is issued. |
+| `precluding` | Labels that, if the session already carries one, refuse the call. |
+| `class` | Which class of members the row serves. See Classes. |
+| `expose` | `{ name, description }`: show one member to the model as its own tool. See Classes. |
+| `carry`, `carry_from` | For workspace rows only. See `hessra-agent docs operating-agents`. |
+
+## Labels
+
+There is no table that declares labels. A label exists because a row, a tier
+or an `[[agent]]` entry names it. Two have meaning to the runtime:
+
+- `untrusted_input`: by convention, the session has read text written by
+  outsiders. Built-in tools that fetch such text confer it.
+- `provisional`: the session used a tool no reviewer has blessed.
+
+Anything else is yours: `customer_data`, `credentials:local`, whatever the
+deployment needs to keep apart.
+
+A source confers a label and a sink is precluded by it:
+
+```toml
+[[object]]
+id = "tool:hn-top"
+adopt = "inline"
+
+[[object.capability]]
+resource = "tool:hn-top"
+operation = "invoke"
+conferring = ["untrusted_input"]      # a source
+
+[[object]]
+id = "tool:post-message"
+adopt = "inline"
+
+[[object.capability]]
+resource = "tool:post-message"
+operation = "invoke"
+precluding = ["untrusted_input", "provisional"]   # a sink
+```
+
+Labels only accumulate. No key removes one from a session. The only way out
+is a new session (`/new` in the terminal).
+
+### A label for a combination
+
+Sometimes neither of two labels is a problem alone and the pair is. Declare
+the combination, then preclude on its name, which is the members sorted and
+joined with `&`:
+
+```toml
+[[compound_exposure]]
+labels = ["credentials:local", "untrusted_input"]
+
+[[object.capability]]
+resource = "tool:post-message"
+operation = "invoke"
+precluding = ["credentials:local&untrusted_input"]
+```
+
+A row cannot confer a combination; the runtime adds it when the session holds
+every member.
+
+The policy loader does not check `precluding` names. A combination written
+with its members out of sorted order, or one no `[[compound_exposure]]`
+declares, is accepted and never fires. Check the spelling against the
+`[[compound_exposure]]` block: members sorted, joined with `&`, no spaces.
+
+## Publisher tiers
+
+A tier is a list of signing keys and the labels their tools confer.
+
+```toml
+[[publisher_tier]]
+name = "trusted"
+confers = []
+keys = ["builtin", "<a registry's publisher key>"]
+
+[[publisher_tier]]
+name = "provisional"
+confers = ["provisional"]
+keys = ["file:dev-publisher.key"]
+```
+
+| Key form | Meaning |
+|---|---|
+| `"builtin"` | The tools compiled into the agent. |
+| `"file:<path>"` | A local key, created on first use, relative to `~/.hessra`. The first one listed signs tools loaded from a local folder. |
+| anything else | A public key, such as a registry's publisher key. |
+
+A tool signed by a key in no tier is refused:
+`registration cap not signed by a configured publisher`. A policy with no
+tiers loads no tools at all; there is no built-in fallback.
+
+A tier's `confers` is a floor. It is added to every row of every tool the
+tier's keys signed, in every adoption mode, and no roster entry can remove
+it. The way to stop a tool conferring `provisional` is to have it signed by
+a trusted-tier key, which is what blessing a package does. See
+`hessra-agent docs registries`.
+
+In an org, the console writes the tiers: the publisher keys of the registries
+a configuration holds go in `trusted`, and the org's own provisional keys go
+in `provisional`.
+
+## Classes
+
+A package can serve many members of one kind: the channels of a Slack
+workspace, the repositories of an account. Its manifest declares the kind
+(`[tool.resource]`); the roster sorts the members into classes and gives each
+class its own rows.
+
+```toml
+[[object]]
+id = "tool:slack"
+adopt = "inline"
+
+[object.classify]
+default = "other"
+
+[[object.classify.member]]
+class = "internal"
+ids = ["C0123ABCDE", "C0456FGHIJ"]
+
+[[object.classify.member]]
+class = "announcements"
+ids = ["C0789KLMNO"]
+
+[[object.capability]]
+resource = "slack:channel"
+operation = "read"
+class = "internal"
+
+[[object.capability]]
+resource = "slack:channel"
+operation = "post"
+class = "announcements"
+precluding = ["untrusted_input", "provisional"]
+expose = { name = "post_announcement", description = "Post to #announcements." }
+```
+
+- A row never names a member. Members are named under `[object.classify]`,
+  and the model names one per call in the tool's arguments.
+- A class with no row for an operation refuses it. The `default` class, where
+  every unlisted member lands, refuses everything unless a row names it.
+- `expose` on a row whose class has exactly one member shows the model a tool
+  of that name, bound to that member.
+- Give every member row a class or none of them. Mixing the two is an error
+  at load.
+- A manifest may not carry `class` or `expose`. Naming members is the
+  deployment's decision; a package that tries is refused when it is admitted.
+
+`hessra-agent members` lists the members a package has discovered and the
+class the roster gives each.
+
+## Object settings
+
+```toml
+[[object]]
+id = "llm:anthropic"
+adopt = "manifest"
+
+[object.settings]
+model = "claude-sonnet-5-5"
+```
+
+Each object decides which settings it takes; one that takes none refuses the
+table. Settings never hold a credential. The model key comes from the
+machine (see `hessra-agent docs operating-agents`), and a tool's credential
+from an adopted environment name (see `hessra-agent docs tool-authoring`).
+
+## Do not
+
+- **Do not put a source and a sink in one row.** A row that confers a label
+  and is precluded by the same label works once per session. The loader does
+  not catch this in a roster; `hessra-agent tool lint` catches it in a
+  manifest.
+- **Do not preclude `untrusted_input` on an `llm:` entry.** Every session
+  that reads anything from outside could then never call the model again. The
+  agent warns at start, and refuses to start when the session would begin in
+  that state.
+- **Do not leave `./objectsystem.toml` in a deployed agent's working
+  directory.** It overrides the issued policy.
+- **Do not move the local development key into a tier that confers nothing**
+  unless you mean every locally built tool to be fully trusted. The agent
+  notes it at start.
+- **Do not put `conferring` on a `session:router` row.** It is discarded,
+  with a warning. A session's starting labels go in `[[agent]]
+  initial_exposure`.
+
+## Errors at load
+
+| Message | Cause |
+|---|---|
+| `duplicate roster entry for "<id>"` | Two `[[object]]` entries with one id. |
+| `unknown adopt mode "..."` | `adopt` is not `manifest`, `inline` or `file:<path>`. |
+| `[[object.capability]] blocks require adopt = "inline"` | Rows on an entry in another mode. |
+| `env requires adopt = "inline"` | `env` on an entry in another mode. |
+| `source must be "registry" or the package's .package.tar.gz URL/path` | Another value in `source`. |
+| `names class "..." but the entry has no [object.classify]` | A classed row without a classifier. |
+| `names class "...", which [object.classify] never produces` | A row for a class no member or rule lands in. |
+| `rows mix classed and classless` | See Classes. |
+| `unknown field ...` | A key the table does not have. Every table is closed, so a misspelled key stops the load; it is never ignored. |
+
+Errors that name one object, such as `ONBOARDING DENIED`, are covered in
+`hessra-agent docs troubleshooting`.
+
+---
+
+# Deploying and operating agents
+
+How an agent gets onto a machine, how its configuration reaches it, and how
+to keep it running. The console is the web UI of your org's authority; the
+commands are `hessra-agent` on the machine.
+
+## Enrolling
+
+Enrolling gives an agent an identity key on this machine and a record in your
+org. There are two ways.
+
+**Ask and approve.** On the machine:
+
+```sh
+hessra-agent login https://control.hessra.net
+```
+
+It prints a code and the fingerprint of the agent's key, then waits. In the
+console, open **Deploy an agent**, tab **Approve a request**, enter the code,
+and compare the fingerprint with the one the terminal printed. Choose the
+agent's name and its agent type, then approve. Approve only when the
+fingerprints match. A request expires after fifteen minutes; run `login`
+again for a new one.
+
+**A one-time code.** In the console, **Deploy an agent**, tab **Create an
+agent**, gives a code. On the machine:
+
+```sh
+hessra-agent login https://control.hessra.net --code XXXXX-XXXXX-XXXXX-XXXXX
+```
+
+There is nothing to approve. A code is good for one day unless your authority
+sets otherwise.
+
+Either way, `login` pins the org's management key, prints its fingerprint,
+and pulls the agent's configuration. Compare that fingerprint with the
+console once; every later configuration must verify under the pinned key.
+
+`--name <name>` proposes a name with the request (the default is the
+hostname). `--trust <key>` refuses to enroll if the authority's management
+key is not the one given.
+
+### What is on the machine
+
+| Path | What |
+|---|---|
+| `~/.hessra/agents/<name>/identity.key` | The agent's key. Created once, never leaves the machine. |
+| `~/.hessra/agents/<name>/agent.toml` | The enrollment, the pinned keys, the last applied configuration version, and saved secrets. |
+| `~/.hessra/agents/<name>/objectsystem.toml` | The issued configuration. |
+| `~/.hessra/agents/<name>/tools/` | Installed tool packages. |
+| `~/.hessra/agents/<name>/conversations/` | Session transcripts. |
+| `~/.hessra/machine.toml` | The Anthropic key, shared by every agent on the machine. |
+| `<project>/.hessra/agents/<name>/` | Logs written where the agent works: `audit.jsonl`, the gap log, and the resolved policy snapshot. |
+
+`HESSRA_HOME` moves `~/.hessra`.
+
+### Leaving, and enrolling again
+
+```sh
+hessra-agent logout          # one agent
+hessra-agent logout --all    # every agent, and your operator session
+```
+
+`logout` removes the agent's whole directory: its key, configuration, tools,
+saved secrets and conversations. The Anthropic key, the workspace directory
+and the project logs stay. The agent must be stopped first. Its record stays
+in the console until someone revokes it there.
+
+To move an agent to another machine or give it a new key, use **Enroll
+again** on the agent's Identity tab in the console and run `login` with the
+new code. The new key replaces the old one, which can no longer refresh. Stop
+the agent first.
+
+An agent whose identity was revoked does not start. It says to run `login`
+with a new code, or `logout`.
+
+## Several agents on one machine
+
+Each `login` adds an agent in its own directory. With exactly one enrolled,
+commands use it. With more than one, name it:
+
+```sh
+hessra-agent agents                      # every agent here, and whether it runs
+hessra-agent --agent research tools
+HESSRA_AGENT=research hessra-agent
+```
+
+One process runs as one agent. Starting a second for the same agent is
+refused, and so are `update`, `fetch` and `logout` while it runs. To run two
+at once, enroll two.
+
+## Agent types and configuration
+
+An **agent type** is the tools, model and instructions that agents of it run.
+An agent is created from a type and keeps its own copy of the configuration.
+The console shows where each agent stands:
+
+| Badge | Meaning |
+|---|---|
+| Follows its type | The agent's configuration is the type's current one. |
+| Behind its type | The type changed since; **Roll out** on the type, or **Update to its type** on the agent, brings it forward. |
+| Customized | Someone changed this agent alone. A rollout skips it. **Reset to type** discards the change. |
+
+Changing a configuration in the console does not change a running agent.
+Two steps follow.
+
+1. **Issue it.** **Issue config** on an agent, or **Roll out** on a type. The
+   authority stamps the next version number and signs it.
+2. **Apply it.** On the machine:
+
+   ```sh
+   hessra-agent update
+   ```
+
+   The same check runs each time the agent starts.
+
+`update` fetches the configuration, verifies it under the pinned key, and
+applies it if it is newer. Then it checks every installed tool package
+against its registry. It refuses a configuration issued for another agent,
+and one that is not newer than what it holds: versions never move backwards.
+
+If the authority cannot be reached at start, the agent warns and runs on the
+configuration it has. See "When the authority cannot be reached" for how long
+that lasts.
+
+`hessra-agent upgrade` is a different thing: it replaces the binary, which
+every agent on the machine shares. `upgrade --check` only reports. Running
+agents keep the old binary until restarted.
+
+## The model
+
+```sh
+hessra-agent provider     # which provider and model; whether credentials resolve
+```
+
+The model is a roster object, chosen in the console on the **Model and
+instructions** tab of an agent or a type.
+
+| Provider | Credentials |
+|---|---|
+| Anthropic (`llm:anthropic`) | `ANTHROPIC_API_KEY` in the environment, else the key saved on the machine. The first interactive start asks for it once and saves it. `hessra-agent api-key` replaces it; `api-key --clear` removes it. |
+| Amazon Bedrock (`llm:bedrock`) | The machine's AWS credentials. Settings: `model` (required), `region`, `profile`. |
+
+The console stores no model credential. `--model` and `--provider` override
+the configuration for one run.
+
+`hessra-agent secret set <NAME>` is for the environment names tools adopt,
+not for the model key.
+
+## Ways to run
+
+**In a terminal.** `hessra-agent`, in the folder it should work in. `/help`
+lists the commands; `/new` starts a fresh session; `--resume` continues the
+last one, with the labels it had.
+
+**Without a terminal.**
+
+```sh
+hessra-agent --headless
+```
+
+Nothing reads standard input, and the agent stays up until it gets SIGTERM
+or Ctrl-C. It never prompts, so the model key must already be saved or in
+the environment. It refuses to start when it would have nothing to do: no
+startup message, no events, no other channel.
+
+**For one pass.** `hessra-agent --headless --exit-when-idle` checks in with
+the authority, runs whatever scheduled events are due, reports, and exits.
+Use it from a timer. It needs an enrolled agent.
+
+**As a service.**
+
+```sh
+cd <the folder it should work in>
+hessra-agent --agent <name> service install
+hessra-agent --agent <name> service status
+hessra-agent --agent <name> service uninstall
+```
+
+`install` writes a launchd agent on macOS or a systemd user unit on Linux
+that runs the agent headless in the current folder, starts it at login, and
+restarts it if it exits. Its output goes to
+`~/.hessra/agents/<name>/service.log`. On Linux, run `loginctl enable-linger`
+to keep it running while you are logged out. Save the model key before
+installing; the unit cannot ask for it.
+
+### Instructions and a startup message
+
+On the **Model and instructions** tab:
+
+- **Instructions** join the system prompt of every session.
+- **Startup message** is delivered as the first turn each time the agent
+  starts. This is what gives a headless agent something to do.
+
+Save, then issue the configuration. Both live in the roster entry
+`channel:directive`.
+
+## Scheduled events
+
+An event is a prompt the authority delivers to an agent at a time you set.
+The authority keeps the clock; the agent receives a signed event when it
+next checks in, verifies it, and runs it as a turn.
+
+Turn events on for an agent or a type on its **Events** tab, issue the
+configuration, then use **Schedule an event**: what the agent should do,
+when, whether it repeats, and which session it runs in (a new one each time,
+or the agent's main session).
+
+| Limit | Value |
+|---|---|
+| Prompt size | 64 KiB |
+| Repeat interval | 15 minutes to 30 days |
+| May run late by | 1 hour by default; 1 minute to 7 days |
+
+What to know:
+
+- **The agent must be running when an event comes due.** An event that waits
+  past its lateness allowance is reported expired and does not run. Install
+  the agent as a service, or run it from a timer with `--exit-when-idle`.
+- An event runs once. One that was in progress when the agent stopped is
+  reported failed, not retried.
+- An event's session gets the labels of the agent's own `channel:event` row,
+  shown on the Events tab under "What an event brings". If that row is
+  missing, every event is refused.
+- The Events table links each event to what the agent did with it.
+
+## Workspaces
+
+A workspace is a directory where agents leave items for each other, with
+each item's exposure labels stored beside it. It is how one agent hands work
+to another without the second losing track of what the first had read.
+
+Create one on the console's **Workspaces** page: name the directories, and
+say which agents write and which read each. Then issue the configurations.
+The agents must be able to reach the same directory on disk.
+
+An agent with a workspace has three tools:
+
+| Tool | What it does |
+|---|---|
+| `workspace_write` | Stores an item, and signs the session's current labels into it. |
+| `workspace_read` | Reads an item. The reading session takes on the item's labels before it sees the content. |
+| `workspace_stat` | Reports an item's labels and what reading it would close off, without reading it. |
+
+So a summary written by a session that read untrusted text makes the session
+that reads it untrusted too. The labels are bound to the item's content and
+place: a file copied in from elsewhere does not verify and is refused.
+
+A **handoff** is a directory holding one item, shown to the model as named
+tools of its own. Make a directory a handoff from its menu on the workspace's
+page.
+
+An item is at most 1 MiB and is replaced whole. The workspace directory may
+not be inside the project folder or `~/.hessra`.
+
+## What the authority sees
+
+An enrolled agent reports two things.
+
+- **Status**: starting, idle, thinking, acting, stopped. The console shows
+  an agent offline when it has not heard from it for 90 seconds.
+- **Actions**: the lines of its audit log, which record every call and every
+  decision, refused calls included.
+
+The agent's Overview and Activity tabs show both. The same lines are on the
+machine in `<project>/.hessra/agents/<name>/audit.jsonl`.
+
+Reporting never blocks the agent: when the authority cannot be reached, it
+keeps working and sends later. One exception: if the authority rejects the
+agent's identity outright, a running agent stops.
+
+## When the authority cannot be reached
+
+No call waits on the authority, so an agent does not stop when it loses it.
+What it can still do narrows over time.
+
+| | Without the authority |
+|---|---|
+| Built-in tools, and tools loaded from a local folder | Keep working. |
+| Tools from a registry | Keep working until the capabilities the authority issued for them run out, then every call to them is refused. |
+| A new configuration, a new or updated tool | Not received until it is back. |
+| Scheduled events | None arrive. |
+| Status and the record of actions | Kept on the machine and sent when it is back. |
+
+For each registry tool, an enrolled agent holds capabilities issued by the
+org and renews them when half their lifetime is left. The lifetime is seven
+days unless your org set another. So a registry tool keeps working for
+between half and all of that after the last successful renewal, and then
+each call is refused with:
+
+```
+the capabilities for tool:<slug> expired at <time>; the org authority has
+been unreachable or has refused to refresh them since
+```
+
+Nothing needs doing on the machine. The tool works again at the first
+renewal after the authority is reachable; `hessra-agent update` forces one.
+
+If the authority refuses the agent's identity (the agent was revoked), that
+is not an outage: the agent stops.
+
+## Do not
+
+- **Do not leave an `objectsystem.toml` in a deployed agent's working
+  folder.** It overrides the issued configuration. The agent warns at start.
+- **Do not copy an agent's directory to another machine.** Enroll again
+  instead; the key is the identity.
+- **Do not expect a change in the console to reach an agent by itself.**
+  Issue it, then `update` or restart.
+- **Do not put credentials in the console.** Model keys and tool secrets are
+  set on the machine.
+- **Do not schedule events for an agent that is not kept running.**
+
+---
+
+# Running a registry
+
+A registry is where an org publishes tool packages and where its agents
+fetch them. This page covers the whole path: create a registry, publish,
+review, bless, put a tool on an agent, and take one back.
+
+## What a registry is
+
+A registry belongs to one org and has a name, a visibility (private or
+public), and two channels:
+
+| Channel | Holds | Signed by |
+|---|---|---|
+| `provisional` | What was just published. Not reviewed. | The registry's provisional key |
+| `blessed` | What a reviewer approved. | The registry's publisher key |
+
+The author of a tool holds no signing key. The authority signs each package
+when it is published and again when it is blessed, and the key that signed
+it is how an agent knows which it has.
+
+Every org is subscribed to the public registry `hessra/hessra` when it is
+created by invite. An org has no registry of its own until someone creates
+one.
+
+**Create one** on the console's **Registries** page, **Create registry**:
+a name (letters, digits, `-` and `_`; it appears in the address agents fetch
+from), a display name, and private or public. There is no command for this.
+
+Packages are served at:
+
+```
+<authority>/r/<org>/<registry>/<channel>/<slug>.package.tar.gz
+<authority>/r/<org>/<registry>/<channel>/<slug>.package.cap.toml
+```
+
+A public registry is readable by anyone. A private one answers only the
+owning org's enrolled agents; to anyone else it is a 404, so a stranger
+cannot tell it exists.
+
+## Signing in as an operator
+
+Publishing is done as a person, not as an agent:
+
+```sh
+hessra-agent operator login https://control.hessra.net
+hessra-agent operator whoami
+hessra-agent operator logout
+```
+
+`operator login` sends a code to your email. The session lasts seven days
+and is kept in `~/.hessra/operator.toml`. It is separate from `hessra-agent
+login`, which enrolls a machine as an agent.
+
+## Publishing
+
+```sh
+hessra-agent registry list                                  # your org's registries
+hessra-agent tool publish tools/dad-joke --registry <name>
+```
+
+`tool publish` takes a tool directory or a `.package.tar.gz`. It prints the
+head of the manifest (the tool, its version, the hosts it may reach, its
+environment names and its capability rows), uploads the package, and reports
+what the authority signed. `--registry` may be left out when the org has
+exactly one.
+
+- **A publish always lands on `provisional`.** Nothing is published straight
+  to `blessed`.
+- **Publishing again replaces** the package on that channel. The earlier one
+  is kept as history, marked superseded.
+- **Versions are not enforced.** The authority does not compare `version`
+  with the one before, and an agent decides whether it has the current
+  package by its digest. Bump `version` anyway, every time: it is what a
+  reviewer and the console show, and what an agent prints when it updates.
+- The package holds `manifest.toml`, the entry script and what it imports.
+  Tests, `.git` and `node_modules` are left out; a `.hessraignore` file
+  leaves out more. `hessra-agent tool pack <dir>` writes the same package to
+  a file if you want to look at it or upload it in the console (**Publish a
+  tool** on the registry's page).
+
+A manifest that tries to decide what belongs to the deployment is refused at
+publish. A row may not carry `class`, `expose` or `invoker`; those are the
+roster's to write. See `hessra-agent docs writing-policy`.
+
+## Review and bless
+
+A provisional package works, with a cost: any session that uses it picks up
+the label `provisional`, and every sink that precludes `provisional` is
+refused for the rest of that session. Blessing removes the label.
+
+In the console, open the package from the registry's **Tools** tab and
+choose **Review and bless**. The review shows what changed against the
+current blessed version, the two manifests side by side, and a summary: what
+it runs as, the environment names it wants, the hosts it may reach, and each
+capability row with the labels it adds and the labels it is refused under.
+
+From a terminal:
+
+```sh
+hessra-agent tool bless dad-joke --registry <name>
+```
+
+It prints the provisional manifest beside the blessed one and asks before
+signing. `--yes` skips the question.
+
+What blessing does and does not say:
+
+- **The signature covers the manifest, not the code.** The manifest fixes
+  the hosts the tool may reach, the paths it may touch and the environment
+  names it sees, and the runtime enforces those. What the code does inside
+  those limits is for the reviewer to read. Both the console and the command
+  say so before you sign.
+- **Any operator of the org may bless**, including the one who published.
+  Having a second person review is a practice the org keeps, not something
+  the authority enforces.
+- **Blessing copies, it does not move.** The provisional package stays where
+  it is.
+
+After a bless, agents whose roster names the tool pick up the blessed copy
+at their next `hessra-agent update`, and it stops conferring `provisional`.
+
+## How an agent tells the two apart
+
+By the key that signed the package, not by where it came from. A
+configuration issued by the authority carries two publisher tiers:
+
+| Tier | Keys | Confers |
+|---|---|---|
+| `trusted` | The built-in tools, and the publisher keys of the registries the configuration holds | nothing |
+| `provisional` | The provisional keys of the org's own registries | `provisional` |
+
+A package signed by a key in neither tier is refused:
+`registration cap not signed by a configured publisher`.
+
+An org's own agents hold both channels of its registries and look in
+`blessed` first. An agent of an org that subscribed to someone else's
+registry holds only its blessed channel and its publisher key: unreviewed
+packages of another org cannot be loaded at all.
+
+## Putting a tool on an agent
+
+1. **Make the registry available.** An org's own registries always are.
+   For another org's public registry, **Browse public registries** on the
+   Registries page, then **Subscribe**. Subscribing changes no agent.
+2. **Add the tool.** On the package's page, under **Use it**, choose an
+   agent type or one agent. This writes a roster entry and, if the
+   configuration did not already hold the registry, adds the registry's
+   address and key to it.
+3. **Issue the configuration**: **Roll out** on a type, **Issue config** on
+   an agent.
+4. **Apply it** on the machine: `hessra-agent update`.
+
+The roster entry the console writes is:
+
+```toml
+[[object]]
+id = "tool:dad-joke"
+adopt = "manifest"
+source = "registry"
+```
+
+`source = "registry"` says to look the tool up in the registries the
+configuration lists. It trusts nothing by itself.
+
+`hessra-agent fetch tool:<slug>` fetches one package by hand. The roster
+must already name it.
+
+## Looking
+
+```sh
+hessra-agent registry list
+hessra-agent registry packages <name>
+hessra-agent registry packages <name> --channel blessed
+```
+
+`packages` shows every row with its channel, status (active, superseded,
+delisted), version and when it was published. The console's Registries page
+shows the same, with who uses each registry.
+
+## Taking a tool back
+
+**Delist** removes a package from one channel:
+
+```sh
+hessra-agent tool delist dad-joke --channel blessed --registry <name>
+```
+
+Agents keep what they have installed until their next `update`, which finds
+the package gone, moves the installed copy aside, and leaves the roster
+entry naming a tool that is not there. The tool then no longer loads.
+
+Delisting `blessed` while a provisional package of the same tool is still
+active does not remove the tool from your own agents. They fall back to the
+provisional copy, which confers `provisional`. To withdraw a tool entirely,
+delist both channels or archive it.
+
+**Archive** stops a tool on every channel and removes it from the lists. It
+is done in the console, and asks for a code sent to your email. An archived
+tool can be restored; publishing to it while archived is refused.
+
+**Rotating a key** (the registry's **Keys** tab) reissues configurations
+with the new key. A package signed by the old key stops validating once an
+agent applies the new configuration, so publish or bless again afterwards.
+
+## Do not
+
+- **Do not rely on the provisional channel being private** in a public
+  registry. Its address is fetchable by anyone who knows it. Other orgs'
+  agents cannot load what is there, but they can read it.
+- **Do not bless on the strength of the manifest alone.** Read the code.
+- **Do not reuse a version number.** Nothing refuses it, and nobody can then
+  tell two packages apart by looking.
+- **Do not delist one channel and assume the tool is gone.** See above.
+- **Do not unsubscribe from or archive a registry agents still hold.** It is
+  refused, naming each agent type and agent; remove it from those first.
+
+## Errors
+
+| Message | Cause |
+|---|---|
+| `no operator session; run hessra-agent operator login <authority-url> first` | Not signed in, or the session ran out. |
+| `org <org> has no registries; create one on the console's Registries page` | Publish with no registry to publish to. |
+| `--registry is required; org <org> has N` | More than one registry and none named. |
+| `publish lands on the provisional channel; bless promotes it` | A publish that named another channel. |
+| `nothing is on the provisional channel for <slug>` | Bless with nothing published. |
+| `<slug> is archived in <registry>; restore it before publishing to it` | Publish to an archived tool. |
+| `only tool: objects can be packaged` | The manifest's object id is not `tool:<slug>`. |
+| `registration cap not signed by a configured publisher` | On the agent: the package's signing key is in no tier of its configuration. |
+
+---
+
+# Troubleshooting
+
+Start with `hessra-agent tools`. It loads the policy and every tool exactly
+as a real start does, prints one line per object, and calls no model. Most
+problems are visible there before a session ever hits them.
+
+## Reading the `tools` report
+
+```
+weather (0.1.0) [tier: provisional, unreviewed] issued: tool:weather/invoke (confers ["provisional"]); deno: net=api.open-meteo.com
+```
+
+- `tier` is which publisher tier the tool's signature landed in.
+- `issued` lists the capabilities the roster adopted, with their labels.
+- `dropped (not adopted)` lists capabilities the manifest asked for and the
+  roster did not adopt. Calls to those operations are denied.
+- `deno: net=` is the confinement the process runs under.
+
+## The tool does not appear
+
+**`ONBOARDING DENIED (roster): "tool:x" has no [[object]] entry in the ObjectSystem policy; not onboarded`**
+The object exists but the policy does not name it. For the built-in
+workspace tools on the default policy this is expected: a workspace is not
+admitted unless you configure one. For your own tool, add an `[[object]]`
+entry with that exact id, or, in an org, add the package to the
+agent in the console and run `hessra-agent update`.
+
+**`note: N roster entries have no object in this mode (... tool:x ...)`**
+The policy names an object that is not present. Channel entries (`cli:*`,
+`channel:*`, `discord:*`) are listed here whenever that channel is not
+running, which is normal under `hessra-agent tools`. If one of your tools is
+in the list, no tool with that id was loaded. Check that
+`id` matches the manifest's `object_id` character for character, and that the
+tool's directory is in the tools directory the agent is reading
+(`--tools-dir`, or `~/.hessra/agents/<name>/tools/`).
+
+**`WARNING: skipped <name>: its deno modules could not be cached`**
+Deno could not fetch or check the tool's imports. Check that `deno` is on
+your `PATH` and that the machine can reach `jsr.io` and `registry.npmjs.org`
+(the SDK's own dependency comes from npm; this happens once, at install). On hessra-agent 0.18.0
+and earlier a relative `--tools-dir` also causes this; pass an absolute
+path.
+
+**`registration cap not signed by a configured publisher`**
+The package's signature is from a key no publisher tier in the policy lists.
+The tool came from a registry this agent's configuration does not trust.
+Subscribe the org to that registry in the console, or publish the tool to a
+registry the org already uses.
+
+**`loaded manifest hash ... does not match the blessed hash ... (version swap)`**
+The `manifest.toml` on disk is not the one that was signed. Someone edited an
+installed tool. Reinstall it with `hessra-agent fetch <id> --force`, or
+publish the edited version.
+
+## The policy or a manifest will not load
+
+**`unknown field ...`**
+Every grammar is closed: a key the agent does not know is refused, never
+ignored. Check spelling against `hessra-agent schema manifest`, `schema spec`
+or `schema objectsystem`. If the key is real but newer than your binary, run
+`hessra-agent upgrade`.
+
+**`unknown adopt mode "..." (expected "manifest", "inline", or "file:<path>")`**
+`adopt` takes exactly those three forms.
+
+## A call is denied
+
+**`handout precluded: current exposure includes 'untrusted_input'`**
+Working as designed. The session read text written by outsiders, so sinks
+are refused for the rest of it. Start a fresh session with `/new`. If the
+tool that conferred the label only returns machine data, its exposure is
+declared wrong: fix the spec, not the sink.
+
+**`handout precluded: this session used an unreviewed (provisional) tool ...`**
+The session used a tool nobody has blessed. Sinks stay refused until the
+tool is reviewed and blessed, or a fresh session is started.
+
+**`no issued capability for <resource>/<operation>`**
+The roster adopted no capability for that operation. With `adopt = "inline"`
+the entry is missing an `[[object.capability]]` row for it. For a class tool,
+the call named a member in no class, or in a class with no row for the
+operation.
+
+**`denied:argument`**
+A class tool was called without its member argument (for example, no
+`channel`).
+
+**Verification fails inside the tool**
+`objectId` or `operation` in `tool.ts` does not match `object_id` or
+`operation` in `manifest.toml`. Both files are derived; re-run
+`hessra-agent tool new --spec <spec> --force` and do not edit them by hand.
+
+## `tool lint` findings
+
+**`[tool] type must be "deno"; the harness builds the command line`**
+Only Deno tools are within the author contract.
+
+**A finding about `Deno.*` or an import**
+Handlers use web-standard APIs and `jsr:@hessra/tool` only. Read environment
+through `ctx.env` and fetch through `ctx.fetch` or `fetchJson`.
+
+**A finding about permissions**
+`[tool.permissions]` names one `net` host and nothing else. A second host is
+a second tool.
+
+## A credential is missing
+
+A startup WARNING names an environment variable a tool adopted that has no
+value. Save it for this agent:
+
+```sh
+hessra-agent secret set <NAME>     # asks without echo, or reads one line from a pipe
+```
+
+The environment wins over a saved value. A running agent reads saved values
+at its next start.
+
+## Commands are refused
+
+**A command lists the agents on this machine and stops**
+More than one agent is enrolled here. Add `--agent <name>` or set
+`HESSRA_AGENT`.
+
+**`update`, `fetch` or `logout` is refused with a pid**
+That agent is running. Stop it first.
+
+**`tool publish` or `registry list` says you are not signed in**
+Those use an operator session, which is separate from an agent's enrollment:
+`hessra-agent operator login <authority>`.
+
+## Where things live
+
+| Path | What |
+|---|---|
+| `~/.hessra/bin/` | The `hessra-agent` binary |
+| `~/.hessra/agents/<name>/` | One enrolled agent: its identity key, `agent.toml` (enrollment and saved secrets), issued `objectsystem.toml`, installed `tools/`, conversations |
+| `~/.hessra/machine.toml` | The model provider key every agent on the machine shares |
+| `~/.hessra/dev-publisher.key` | The local key that signs tools loaded from a folder, in the provisional tier |
+| `~/.hessra/agents/<name>/service.log` | Output of an agent installed with `hessra-agent service install` |
+| `~/.hessra/operator.toml` | Your operator session, for the registry commands |
+| `<project>/.hessra/agents/<name>/` | Per-project logs of one agent: the audit log (`audit.jsonl`), the gap log, and the resolved policy snapshot (`resolved-objectsystem.toml`). Directly in `<project>/.hessra/` when no agent is enrolled on the machine |
+| `<tool>/.deno-cached` | A marker that the tool's modules are cached; safe to delete |
+
+`HESSRA_HOME` moves `~/.hessra` somewhere else, which is how to try
+something without touching the agents already on a machine:
+
+```sh
+HESSRA_HOME=/tmp/hessra-scratch hessra-agent --tools-dir "$PWD/tools" tools
+```
+
+## The model provider refuses
+
+```sh
+hessra-agent provider
+```
+
+prints which provider and model the configuration selected and whether its
+credentials resolve. `hessra-agent api-key` replaces the saved Anthropic key.

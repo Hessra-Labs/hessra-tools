@@ -136,7 +136,9 @@ Those use an operator session, which is separate from an agent's enrollment:
 | `~/.hessra/agents/<name>/` | One enrolled agent: its identity key, `agent.toml` (enrollment and saved secrets), issued `objectsystem.toml`, installed `tools/`, conversations |
 | `~/.hessra/machine.toml` | The model provider key every agent on the machine shares |
 | `~/.hessra/dev-publisher.key` | The local key that signs tools loaded from a folder, in the provisional tier |
-| `<project>/.hessra/` | Per-project logs: the audit log, the gap log, and the resolved policy snapshot |
+| `~/.hessra/agents/<name>/service.log` | Output of an agent installed with `hessra-agent service install` |
+| `~/.hessra/operator.toml` | Your operator session, for the registry commands |
+| `<project>/.hessra/agents/<name>/` | Per-project logs of one agent: the audit log (`audit.jsonl`), the gap log, and the resolved policy snapshot (`resolved-objectsystem.toml`). Directly in `<project>/.hessra/` when no agent is enrolled on the machine |
 | `<tool>/.deno-cached` | A marker that the tool's modules are cached; safe to delete |
 
 `HESSRA_HOME` moves `~/.hessra` somewhere else, which is how to try
